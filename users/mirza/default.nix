@@ -141,6 +141,7 @@
   home.packages = with pkgs; [
     wget
     curl
+    deploy-rs # `deploy .#<host>`: switch other machines (flake.nix deploy.nodes)
 
     rclone
     catppuccin

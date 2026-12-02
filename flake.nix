@@ -33,6 +33,10 @@ rec {
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.flake-parts.follows = "devenv/flake-parts";
     };
+    deploy-rs = {
+      url = "github:serokell/deploy-rs";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
     nix-gaming = {
       url = "github:fufexan/nix-gaming";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -300,6 +304,85 @@ rec {
           ];
         }
       );
+
+      # deploy-rs: switch any machine, this one included, system and home.
+      #   deploy .#legion              system, then home, on legion
+      #   deploy .#macbook-pro.home    just home-manager on the Mac
+      #   deploy .                     every machine
+      #   deploy .#legion --boot       (or --test, --dry-activate) NixOS only
+      # It connects over SSH as whoever runs it (this machine too: its own
+      # MagicDNS name), sudoes for the system, and activates that user's home
+      # (homeConfigurations.<user>) in whichever specialisation it's in now.
+      # Each machine builds its own closure (remoteBuild: the Mac can't be
+      # built from Linux; builds still go to legion via modules.nix-share).
+      deploy.nodes =
+        let
+          # deploy-rs' activators with nixpkgs' (cached) deploy-rs binary, as
+          # its README suggests.
+          activate =
+            system:
+            (import nixpkgs {
+              inherit system;
+              overlays = [
+                inputs.deploy-rs.overlays.default
+                (final: prev: {
+                  deploy-rs = {
+                    inherit (nixpkgs.legacyPackages.${system}) deploy-rs;
+                    inherit (prev.deploy-rs) lib;
+                  };
+                })
+              ];
+            }).deploy-rs.lib.activate;
+
+          # Every user's home in one profile; the activation picks the one of
+          # the user deploying, and stays in the specialisation that user's
+          # home is in (each writes its name to ~/.local/share/home-manager/
+          # profile, see users/mirza). Switch specialisations with
+          # `nh home switch -s <name>` on the machine.
+          homes =
+            system:
+            (activate system).custom
+              (nixpkgs.legacyPackages.${system}.linkFarm "homes" (
+                lib.mapAttrs (_: hm: hm.activationPackage) self.legacyPackages.${system}.homeConfigurations
+              ))
+              ''
+                home=$PROFILE/$(id -un)
+                if [ ! -e "$home/activate" ]; then
+                  echo "deploy: no homeConfigurations.$(id -un) in this flake" >&2
+                  exit 1
+                fi
+                spec=$(cat "''${XDG_DATA_HOME:-$HOME/.local/share}/home-manager/profile" 2>/dev/null || true)
+                if [ -n "$spec" ] && [ -x "$home/specialisation/$spec/activate" ]; then
+                  exec "$home/specialisation/$spec/activate"
+                fi
+                exec "$home/activate"
+              '';
+
+          node =
+            kind: host: cfg:
+            let
+              inherit (cfg.pkgs.stdenv.hostPlatform) system;
+            in
+            {
+              hostname = host; # MagicDNS
+              # No sshUser/user: both default to whoever runs `deploy`.
+              interactiveSudo = true; # sudo asks for the password
+              remoteBuild = true;
+              profilesOrder = [
+                "system"
+                "home"
+              ];
+              profiles = {
+                system = {
+                  user = "root";
+                  path = (activate system).${kind} cfg;
+                };
+                home.path = homes system;
+              };
+            };
+        in
+        lib.mapAttrs (node "nixos") self.nixosConfigurations
+        // lib.mapAttrs (node "darwin") self.darwinConfigurations;
 
       overlays.default = (import ./overlay.nix) inputs;
 
