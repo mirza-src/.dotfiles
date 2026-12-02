@@ -19,7 +19,7 @@
     "xhci_pci"
     "thunderbolt"
     "usbhid"
-    "usb_storage"
+    "uas"
     "sd_mod"
     "rtsx_pci_sdmmc"
   ];
@@ -28,19 +28,19 @@
   boot.extraModulePackages = [ ];
 
   fileSystems."/" = {
-    device = "/dev/disk/by-uuid/10d0fa4d-145c-42d5-99eb-58b736fbd6dd";
+    device = "/dev/disk/by-uuid/24719b54-4bd8-4d19-8862-53d152b57a76";
     fsType = "btrfs";
     options = [ "subvol=@" ];
   };
 
   fileSystems."/home" = {
-    device = "/dev/disk/by-uuid/10d0fa4d-145c-42d5-99eb-58b736fbd6dd";
+    device = "/dev/disk/by-uuid/24719b54-4bd8-4d19-8862-53d152b57a76";
     fsType = "btrfs";
     options = [ "subvol=@home" ];
   };
 
   fileSystems."/boot" = {
-    device = "/dev/disk/by-uuid/6EA9-5E67";
+    device = "/dev/disk/by-uuid/6B44-6CFB";
     fsType = "vfat";
     options = [
       "fmask=0077"
