@@ -59,9 +59,10 @@ in
     # panel wins) and mango rebuilds its renderer on it. The patched wlroots is
     # only handed to scenefx + mango, so nothing else gets rebuilt.
     #
-    # mango is built from the mangowm flake input (the pinned nightly the
-    # patch is made against) with the scenefx revision that flake pins, not
-    # nixpkgs' older `mango`/`scenefx` packages, which `prev` would give here.
+    # mango starts from the desktop's build (modules/nixos/desktop.nix: the
+    # mangowm flake input, the pinned nightly the patch is made against, with
+    # its patches), rebuilt against this wlroots and the scenefx revision that
+    # flake pins rather than nixpkgs' older scenefx.
     #
     # Apps keep rendering on the GPU they started on. After a switch, buffers
     # the new render GPU can't import go through the import helper (a copy on
@@ -79,7 +80,7 @@ in
     #   until their next commit (mango only asks them to redraw).
     nixpkgs.overlays = [
       (
-        final: prev:
+        _final: prev:
         let
           wlroots = prev.wlroots_0_20.overrideAttrs (old: {
             patches = (old.patches or [ ]) ++ [ ../../../patches/wlroots-dynamic-primary.patch ];
@@ -91,7 +92,7 @@ in
         in
         {
           mango =
-            (final.callPackage "${inputs.mangowm}/nix" {
+            (prev.mango.override {
               wlroots_0_20 = wlroots;
               inherit scenefx;
             }).overrideAttrs
@@ -155,8 +156,6 @@ in
     # default 5 s cap would cut it off mid-switch.
     services.logind.settings.Login.InhibitDelayMaxSec = 15;
 
-    # The mango flake module defaults to its own build; use the patched one.
-    programs.mango.package = pkgs.mango;
     environment.sessionVariables.WLR_DRM_DYNAMIC_PRIMARY = "1";
     # Show wlroots' primary-GPU switch messages in the journal (mango's own
     # default is errors only; this override comes from our mango patch).

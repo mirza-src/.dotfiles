@@ -58,6 +58,24 @@ in
   config = lib.mkIf cfg.enable {
     # ── Compositor, session and display manager ──────────────────────
     programs.mango.enable = true;
+    # mango from the mangowm flake input (the pinned nightly, with the scenefx
+    # it pins) rather than nixpkgs' older package, plus `global_tags`: tags
+    # shared by all monitors, each living on one, focus and pointer follow
+    # (patches/mango-global-tags.patch; off unless the config sets it).
+    # mkBefore: hosts that rebuild mango on top (gpu/dynamic-mux.nix) start
+    # from this one. The uwsm session and programs.mango use the same build.
+    nixpkgs.overlays = lib.mkBefore [
+      (final: _prev: {
+        mango =
+          (final.callPackage "${inputs.mangowm}/nix" {
+            scenefx = inputs.mangowm.inputs.scenefx.packages.${system}.default;
+          }).overrideAttrs
+            (old: {
+              patches = (old.patches or [ ]) ++ [ ../../patches/mango-global-tags.patch ];
+            });
+      })
+    ];
+    programs.mango.package = pkgs.mango;
     programs.uwsm = {
       enable = true;
       waylandCompositors.mango = {
