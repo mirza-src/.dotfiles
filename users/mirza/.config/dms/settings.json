@@ -210,5 +210,12 @@
     }
   },
   "displayPreviousRefreshModes": {},
-  "controlCenterColumns": 8
+  "controlCenterColumns": 8,
+  "dockConfigs": [
+    {
+      "id": "dock",
+      "name": "Dock",
+      "groupByApp": true
+    }
+  ]
 }
