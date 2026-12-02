@@ -1,0 +1,3 @@
+# SSH keys allowed to log in as mirza on every host (modules/common/defaults.nix).
+# One per line; public keys only.
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIO2D5ENAn5lqBcElUqmZs7iPHDYYjm1FxLM7lDPd+YHj mirza (bitwarden)
