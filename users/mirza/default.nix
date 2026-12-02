@@ -129,56 +129,6 @@
     }/obsidian"
   '';
 
-  # Package: plain VS Code here; Linux swaps in the FHS build (linux.nix).
-  programs.vscode = {
-    enable = true;
-    # mutableExtensionsDir = false;
-
-    profiles.default.extensions = with pkgs.nix-vscode-extensions.vscode-marketplace; [
-      github.copilot-chat
-      anthropic.claude-code
-
-      ms-azuretools.vscode-containers
-      ms-vscode.vscode-speech
-      ms-vscode-remote.remote-containers
-      jnoortheen.nix-ide
-      christian-kohler.path-intellisense
-      mkhl.direnv
-      github.vscode-github-actions
-      eamodio.gitlens
-      gruntfuggly.todo-tree
-      usernamehw.errorlens
-      esbenp.prettier-vscode
-      redhat.vscode-yaml
-      redhat.vscode-xml
-      ms-python.python
-      golang.go
-      dbaeumer.vscode-eslint
-      bradlc.vscode-tailwindcss
-      ms-kubernetes-tools.vscode-kubernetes-tools
-      tamasfe.even-better-toml
-
-      # C/C++
-      ms-vscode.makefile-tools
-      ms-vscode.cpptools-extension-pack
-      ms-vscode.cmake-tools
-      ms-vscode.cpptools
-      ms-vscode.cpptools-themes
-
-      haskell.haskell
-      tomoki1207.pdf
-      hashicorp.hcl
-      hashicorp.terraform
-      ms-vscode.wordcount
-      theqtcompany.qt-core
-      theqtcompany.qt-qml
-
-      svelte.svelte-vscode
-
-      google.selinux-policy-languages
-    ];
-  };
-
   home.packages = with pkgs; [
     wget
     curl
@@ -218,9 +168,6 @@
     ./.config/kitty
     ./.config/zed
   ];
-  home.file.".vscode/argv.json".source = config.lib.dotfiles.mkMutableSymlink ./.vscode/argv.json;
-  home.file.".vscode-insiders/argv.json".source =
-    config.lib.dotfiles.mkMutableSymlink ./.vscode/argv.json;
 
   # Each specialisation writes its name to ~/.local/share/home-manager/profile,
   # shown at the start of the starship prompt (custom.hm_profile). The base

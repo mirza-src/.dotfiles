@@ -33,10 +33,6 @@ rec {
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.flake-parts.follows = "devenv/flake-parts";
     };
-    vscode-extensions = {
-      url = "github:nix-community/nix-vscode-extensions";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
     nix-gaming = {
       url = "github:fufexan/nix-gaming";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -148,9 +144,7 @@ rec {
         system:
         import nixpkgs {
           inherit system;
-          overlays = lib.attrValues self.overlays ++ [
-            inputs.vscode-extensions.overlays.default
-          ];
+          overlays = lib.attrValues self.overlays;
           config = {
             inherit (self.lib) allowUnfreePredicate;
             permittedInsecurePackages = [ "electron-39.8.10" ];

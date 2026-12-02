@@ -16,16 +16,6 @@ lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
   ];
   # Fonts come from the host on both platforms (modules.fonts).
 
-  # VS Code keeps its settings under ~/Library/Application Support on macOS;
-  # same files as Linux's ~/.config/Code, linked writable.
-  home.file = {
-    "Library/Application Support/Code/User/settings.json".source =
-      config.lib.dotfiles.mkMutableSymlink ./.config/Code/User/settings.json;
-    "Library/Application Support/Code - Insiders/User/settings.json".source =
-      config.lib.dotfiles.mkMutableSymlink
-        (./.config + "/Code - Insiders/User/settings.json");
-  };
-
   targets.darwin.defaults."com.apple.dock".persistent-apps =
     map (app: "${config.home.homeDirectory}/Applications/Home Manager Apps/${app}.app")
       [

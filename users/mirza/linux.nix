@@ -9,13 +9,6 @@
 }:
 lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
 
-  programs.vscode.package = pkgs.vscode.fhsWithPackages (
-    pkgs: with pkgs; [
-      stdenv.cc.cc.lib
-      libuuid
-    ]
-  );
-
   home.packages = with pkgs; [
     i2c-tools
     gcr_4 # GNOME keyring prompts (gcr-prompter)
@@ -33,11 +26,8 @@ lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
   ];
 
   # Linux-only app configs from ./.config (writable symlinks into this repo).
-  # VS Code's settings are linked on macOS too, under ~/Library (darwin.nix).
   xdg.configFile = config.lib.dotfiles.linkDirs [
     ./.config/dms
     ./.config/mango
-    ./.config/Code
-    (./.config + "/Code - Insiders") # path literals can't contain spaces
   ];
 }
