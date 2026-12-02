@@ -113,6 +113,7 @@
     enable = true;
     imageGen.enable = true;
     machines = [
+      "legion"
       "zephyrus"
       "macbook-pro"
     ];
