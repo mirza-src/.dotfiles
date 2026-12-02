@@ -25,6 +25,13 @@ lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
     kdePackages.filelight # disk usage (sunburst)
   ];
 
+  # ~/Documents, ~/Downloads, ~/Pictures, ... (user-dirs.dirs), created when
+  # missing, e.g. on a fresh install.
+  xdg.userDirs = {
+    enable = true;
+    createDirectories = true;
+  };
+
   # Linux-only app configs from ./.config (writable symlinks into this repo).
   xdg.configFile = config.lib.dotfiles.linkDirs [
     ./.config/dms
