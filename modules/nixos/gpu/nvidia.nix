@@ -26,8 +26,9 @@ in
     modules.gpu.enable = true;
     services.xserver.videoDrivers = [ "nvidia" ];
     services.supergfxd.enable = false;
+    # GPU switching only means something with a hybrid (PRIME) setup.
     services.cardwired = {
-      enable = true;
+      enable = lib.mkDefault config.modules.gpu.nvidia-prime.enable;
       settings = {
         battery_auto_switch = true;
         battery_auto_switch_mode = "hybrid";
