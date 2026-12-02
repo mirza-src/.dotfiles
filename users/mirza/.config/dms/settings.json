@@ -2,7 +2,7 @@
   "dmsWindowsFloatingSeeded": [
     "mango"
   ],
-  "configVersion": 46,
+  "configVersion": 47,
   "lockBeforeSuspend": true,
   "keepAwakeBlocksSleep": true,
   "batteryChargeLimit": 80,
@@ -209,5 +209,6 @@
       "cursorHideTimeout": 0
     }
   },
-  "displayPreviousRefreshModes": {}
+  "displayPreviousRefreshModes": {},
+  "controlCenterColumns": 8
 }
