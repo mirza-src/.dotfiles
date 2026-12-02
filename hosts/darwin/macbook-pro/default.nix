@@ -33,6 +33,16 @@
   modules.keep-awake.enable = true;
   modules.tailscale.enable = true;
   modules.tailscale.domain = "tailc4d4bc.ts.net"; # https://macbook-pro.tailc4d4bc.ts.net
+  # Remote Login, key-only (keys: users/mirza/authorized_keys), like the
+  # NixOS hosts; deploy-rs reaches the Mac through it.
+  services.openssh = {
+    enable = true;
+    extraConfig = ''
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      PermitRootLogin no
+    '';
+  };
   # Shares its store with the other machines; x86_64-linux builds go to
   # legion (modules/common/nix-share.nix).
   modules.nix-share = {
