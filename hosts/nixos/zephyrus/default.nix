@@ -107,6 +107,12 @@
   modules.power.enable = true;
   modules.tailscale.enable = true;
   modules.tailscale.domain = "tailc4d4bc.ts.net"; # https://zephyrus.tailc4d4bc.ts.net
+  # Shares its store with the other machines; builds go to legion while it's
+  # up (modules/common/nix-share.nix).
+  modules.nix-share = {
+    cache.enable = true;
+    builder.hosts.legion = { };
+  };
   # http://zephyrus/ (Open WebUI), /llm (local models on whichever machine is
   # free), /comfyui/; see modules/common/local-ai.nix.
   modules.local-ai = {

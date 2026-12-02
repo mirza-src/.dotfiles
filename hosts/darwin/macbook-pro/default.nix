@@ -33,6 +33,12 @@
   modules.keep-awake.enable = true;
   modules.tailscale.enable = true;
   modules.tailscale.domain = "tailc4d4bc.ts.net"; # https://macbook-pro.tailc4d4bc.ts.net
+  # Shares its store with the other machines; x86_64-linux builds go to
+  # legion (modules/common/nix-share.nix).
+  modules.nix-share = {
+    cache.enable = true;
+    builder.hosts.legion = { };
+  };
   # http://macbook-pro/ (Open WebUI), /llm (local models on whichever
   # machine is free), /comfyui/; see modules/common/local-ai.nix.
   modules.local-ai = {
