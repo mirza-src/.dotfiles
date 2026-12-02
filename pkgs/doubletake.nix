@@ -73,7 +73,9 @@ buildGoModule (finalAttrs: {
   postFixup = ''
     wrapProgram $out/bin/doubletake \
       --prefix PATH : ${lib.makeBinPath (map lib.getBin runtimeTools)} \
-      --prefix GST_PLUGIN_SYSTEM_PATH_1_0 : ${lib.makeSearchPathOutput "lib" "lib/gstreamer-1.0" gstPlugins}
+      --prefix GST_PLUGIN_SYSTEM_PATH_1_0 : ${
+        lib.makeSearchPathOutput "lib" "lib/gstreamer-1.0" gstPlugins
+      }
   '';
 
   meta = {

@@ -83,7 +83,9 @@ buildGoModule (finalAttrs: {
     patchelf --add-rpath ${lib.makeLibraryPath dlopenLibs} $out/bin/cast-helper
     wrapProgram $out/bin/cast-helper \
       --prefix PATH : ${lib.makeBinPath (map lib.getBin runtimeTools)} \
-      --prefix GST_PLUGIN_SYSTEM_PATH_1_0 : ${lib.makeSearchPathOutput "lib" "lib/gstreamer-1.0" gstPlugins}
+      --prefix GST_PLUGIN_SYSTEM_PATH_1_0 : ${
+        lib.makeSearchPathOutput "lib" "lib/gstreamer-1.0" gstPlugins
+      }
   '';
 
   meta = {

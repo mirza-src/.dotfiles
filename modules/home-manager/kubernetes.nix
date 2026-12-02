@@ -32,7 +32,12 @@ in
       kubectx
       kubelogin
       kubelogin-oidc
-      (if cfg.helmPlugins == [ ] then kubernetes-helm else wrapHelm kubernetes-helm { plugins = cfg.helmPlugins; })
+      (
+        if cfg.helmPlugins == [ ] then
+          kubernetes-helm
+        else
+          wrapHelm kubernetes-helm { plugins = cfg.helmPlugins; }
+      )
       stern
       helmfile
       kubetail
