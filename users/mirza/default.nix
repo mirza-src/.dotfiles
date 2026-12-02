@@ -24,6 +24,15 @@
 
   programs.home-manager.enable = true;
   programs.claude-code.enable = true;
+
+  # Go's workspace (installed tools, module cache) out of sight instead of
+  # ~/go. The go package itself comes from modules.giantswarm.
+  programs.go = {
+    enable = true;
+    package = null;
+    env.GOPATH = "${config.xdg.dataHome}/go";
+  };
+  home.sessionPath = [ "${config.xdg.dataHome}/go/bin" ];
   programs.toolsets.enable = true; # `tools use <toolset>...` (./toolsets)
   # `profile claude local|cloud`, opencode, Matt Pocock's skills
   # (modules/home-manager/local-ai).
