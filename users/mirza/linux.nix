@@ -30,4 +30,28 @@ lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
     ./.config/dms
     ./.config/mango
   ];
+
+  # ~ synced between the two NixOS machines (modules/home-manager/home-sync.nix).
+  # TODO: enable once the disks are swapped and fill in `syncthing device-id`
+  # from each machine.
+  modules.home-sync = {
+    enable = false;
+    devices = {
+      legion = "";
+      zephyrus = "";
+    };
+    # Gitignored, but local work, secrets or state wanted on both machines.
+    alwaysSync = [
+      ".claude/settings.local.json"
+      ".env"
+      ".env.*"
+      "*.tfstate"
+      "*.tfstate.backup"
+      "*.tfvars"
+      # flatcar/scripts keeps its agent plans out of git (.git/info/exclude)
+      "/src/giantswarm/flatcar/scripts/.scratch"
+      "/src/giantswarm/flatcar/scripts/docs/agents"
+      "/src/giantswarm/flatcar/scripts/GLOSSARY.md"
+    ];
+  };
 }
