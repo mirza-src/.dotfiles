@@ -15,6 +15,7 @@
     mirza = {
       isNormalUser = true;
       description = "Mirza Esaaf Shuja";
+      uid = 1000; # pinned: files copied between disks keep their owner
       autoSubUidGidRange = true;
       initialPassword = "password"; # Change this on first login
       extraGroups = [
@@ -33,6 +34,7 @@
     maira = {
       isNormalUser = true;
       description = "Maira Tariq";
+      uid = 1001;
       autoSubUidGidRange = true;
       initialPassword = "password"; # Change this on first login
       extraGroups = [
