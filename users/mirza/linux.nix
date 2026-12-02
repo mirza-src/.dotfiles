@@ -29,6 +29,7 @@ lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
     rocketchat-desktop
     kdePackages.dolphin
     kdePackages.ark
+    kdePackages.filelight # disk usage (sunburst)
   ];
 
   # Linux-only app configs from ./.config (writable symlinks into this repo).
