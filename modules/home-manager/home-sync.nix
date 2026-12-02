@@ -197,76 +197,77 @@ in
             type = "trashcan";
             params.cleanoutDays = "14";
           };
-          ignorePatterns =
-            [ "#include ${gitIgnoredFile}" ]
-            ++ managedFiles
-            ++ [
-              # The include itself is per machine
-              "/.local/state/home-sync"
+          ignorePatterns = [
+            "#include ${gitIgnoredFile}"
+          ]
+          ++ managedFiles
+          ++ [
+            # The include itself is per machine
+            "/.local/state/home-sync"
 
-              # Games: PC only
-              "/SteamLibrary"
-              "/Games"
-              "/.local/share/Steam"
-              "/.steam"
-              "/.steampath"
-              "/.steampid"
+            # Games: PC only
+            "/SteamLibrary"
+            "/Games"
+            "/.local/share/Steam"
+            "/.steam"
+            "/.steampath"
+            "/.steampid"
 
-              # Caches and per-machine state
-              "/.cache"
-              "/.local/share/containers"
-              "/.local/share/docker"
-              "/.local/share/Trash"
-              "/.local/state/wireplumber"
-              "/.zcompdump*"
-              "/core.*"
+            # Caches and per-machine state
+            "/.cache"
+            "/.local/share/containers"
+            "/.local/share/docker"
+            "/.local/share/Trash"
+            "/.local/state/wireplumber"
+            "/.zcompdump*"
+            "/core.*"
 
-              # Nix and home-manager
-              "/.nix-profile"
-              "/.nix-defexpr"
-              "/.local/state/nix"
-              "/.local/state/home-manager"
+            # Nix and home-manager
+            "/.nix-profile"
+            "/.nix-defexpr"
+            "/.local/state/nix"
+            "/.local/state/home-manager"
 
-              # Syncthing itself
-              "/.config/syncthing"
-              "/.local/state/syncthing"
+            # Syncthing itself
+            "/.config/syncthing"
+            "/.local/state/syncthing"
 
-              # Browsers (live databases)
-              "/.mozilla"
-              "/.config/mozilla" # newer Firefox keeps its profile here
-              "/.config/google-chrome"
+            # Browsers (live databases)
+            "/.mozilla"
+            "/.config/mozilla" # newer Firefox keeps its profile here
+            "/.config/google-chrome"
 
-              # Claude Code: sessions (projects/), memory, history, plugins
-              # and settings.json sync, so `claude --resume` picks up a
-              # session from the other machine. Per machine:
-              "/.claude/.credentials.json" # OAuth tokens rotate: log in on each machine
-              "/.claude.json" # rewritten by every running instance
-              "/.claude/backups" # of .claude.json
-              "/.claude/profile.json" # profile-switch link into this host's store
-              "/.claude/sessions" # live session PIDs
-              "/.claude/session-env"
-              "/.claude/shell-snapshots"
-              "/.claude/ide"
-              "/.claude/daemon*"
-              "/.claude/jobs"
-              "/.claude/cache"
-              "/.claude/telemetry"
-              "/.claude/policy-limits*" # fetched and signed per machine
-              "/.claude/remote-settings*"
-              "/.claude/.last-cleanup"
+            # Claude Code: sessions (projects/), memory, history, plugins
+            # and settings.json sync, so `claude --resume` picks up a
+            # session from the other machine. Per machine:
+            "/.claude/.credentials.json" # OAuth tokens rotate: log in on each machine
+            "/.claude.json" # rewritten by every running instance
+            "/.claude/backups" # of .claude.json
+            "/.claude/profile.json" # profile-switch link into this host's store
+            "/.claude/sessions" # live session PIDs
+            "/.claude/session-env"
+            "/.claude/shell-snapshots"
+            "/.claude/ide"
+            "/.claude/daemon*"
+            "/.claude/jobs"
+            "/.claude/cache"
+            "/.claude/telemetry"
+            "/.claude/policy-limits*" # fetched and signed per machine
+            "/.claude/remote-settings*"
+            "/.claude/.last-cleanup"
 
-              # Build outputs, anywhere. Normally gitignored too, but these
-              # also cover the minutes before the next git scan (a path that
-              # synced and became ignored later stays on the peer) and
-              # folders outside any repo.
-              "(?d)result"
-              "(?d)result-*"
-              "(?d).direnv"
-              "(?d).devenv"
-              "(?d)node_modules"
-              "/.local/share/go/pkg" # module cache (GOPATH, users/mirza/default.nix)
-            ]
-            ++ cfg.extraIgnores;
+            # Build outputs, anywhere. Normally gitignored too, but these
+            # also cover the minutes before the next git scan (a path that
+            # synced and became ignored later stays on the peer) and
+            # folders outside any repo.
+            "(?d)result"
+            "(?d)result-*"
+            "(?d).direnv"
+            "(?d).devenv"
+            "(?d)node_modules"
+            "/.local/share/go/pkg" # module cache (GOPATH, users/mirza/default.nix)
+          ]
+          ++ cfg.extraIgnores;
         };
       };
     };
