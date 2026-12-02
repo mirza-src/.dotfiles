@@ -1,0 +1,129 @@
+# Lenovo Legion Tower 7i: i7-13700KF (no iGPU), RTX 4080, 64 GB.
+# NixOS on the 4TB NVMe (moved over from zephyrus), Windows on the 2TB.
+{
+  pkgs,
+  inputs,
+  ...
+}:
+{
+  imports = [
+    ./programs.nix
+    ./users.nix
+    ./sunshine.nix
+
+    ./hardware-configuration.nix
+
+    inputs.nixos-hardware.nixosModules.common-pc
+    inputs.nixos-hardware.nixosModules.common-pc-ssd
+    inputs.nixos-hardware.nixosModules.common-cpu-intel-cpu-only
+  ];
+
+  boot.kernelParams = [
+    "kvm.enable_virt_at_load=0"
+    "secretmem.enable=0" # see zephyrus: Bitwarden would block hibernation
+    "hibernate.compressor=lz4"
+  ];
+
+  # Swap file for hibernation (power key, modules/nixos/defaults.nix). The
+  # same file zephyrus used on this disk, so it isn't recreated.
+  swapDevices = [
+    {
+      device = "/swap/swapfile";
+      size = 40 * 1024; # MiB
+    }
+  ];
+
+  services.printing.enable = true;
+  services.fwupd.enable = true;
+  networking.wireguard.enable = true;
+  networking.networkmanager.enable = true;
+  networking.networkmanager.plugins = with pkgs; [
+    networkmanager-openconnect
+  ];
+
+  # The disk was installed as zephyrus with 26.11; don't bump.
+  system.stateVersion = "26.11";
+
+  modules.defaults = {
+    enable = true;
+    primaryUser = "mirza";
+    displayName = "Legion Tower 7i";
+  };
+  modules.shell.enable = true;
+  modules.nix.enable = true;
+  services.rke2.enable = false;
+  modules.k3s.enable = false;
+
+  modules.locale = "en_US.UTF-8";
+  services.xserver.xkb.layout = "us";
+  time.timeZone = null;
+  services.automatic-timezoned.enable = true;
+
+  modules.audio.enable = true;
+  modules.bluetooth.enable = true;
+  modules.gpu.nvidia.enable = true;
+  modules.onepassword.enable = true;
+  modules.gaming.enable = true;
+  modules.tailscale.enable = true;
+  modules.tailscale.domain = "tailc4d4bc.ts.net"; # https://legion.tailc4d4bc.ts.net
+  # Serves its store to the other machines and builds for them
+  # (modules/common/nix-share.nix).
+  modules.nix-share = {
+    cache.enable = true;
+    builder.serve = {
+      enable = true;
+      # /etc/nix/builder_ed25519.pub of each machine that builds here
+      keys = [
+        # TODO: zephyrus
+        # TODO: macbook-pro
+      ];
+    };
+  };
+  # The strongest machine goes first: /llm routes here while it's up.
+  modules.local-ai = {
+    enable = true;
+    imageGen.enable = true;
+    machines = [
+      "legion"
+      "zephyrus"
+      "macbook-pro"
+    ];
+  };
+
+  modules.silent-boot.enable = true;
+  boot.loader.systemd-boot.enable = true;
+  boot.loader.efi.canTouchEfiVariables = true;
+
+  services.xserver.enable = true;
+  modules.desktop.enable = true;
+
+  virtualisation.docker.enable = true;
+  networking.nftables.enable = true;
+  programs.virt-manager.enable = true;
+  virtualisation.libvirtd.enable = true;
+  virtualisation.incus.enable = true;
+  virtualisation.incus.ui.enable = true;
+  networking.firewall.trustedInterfaces = [ "incusbr0" ];
+  virtualisation.spiceUSBRedirection.enable = true;
+
+  services.openssh = {
+    enable = true;
+    settings = {
+      PasswordAuthentication = false;
+      KbdInteractiveAuthentication = false;
+      PermitRootLogin = "no";
+    };
+  };
+
+  # hs-fulda-vpn stays on zephyrus: one WireGuard address/key can't be up on
+  # two machines at once.
+
+  services.avahi.enable = true;
+  services.avahi.publish.enable = null;
+  services.avahi.publish.userServices = null;
+  services.avahi.settings.publish = {
+    disable-publishing = false;
+    publish-addresses = true;
+    disable-user-service-publishing = false;
+  };
+}

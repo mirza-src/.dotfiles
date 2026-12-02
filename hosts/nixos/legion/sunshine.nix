@@ -12,7 +12,6 @@ let
 in
 {
   # services.mango-headless.enable = true;
-  # services.mango-headless.wlr-render-device = "/dev/dri/renderD129"; # AMD GPU render node
 
   services.sunshine = {
     enable = true;
@@ -20,8 +19,8 @@ in
     capSysAdmin = true;
     openFirewall = true;
     settings = {
-      adapter_name = "/dev/dri/renderD129";
-      encoder = "vaapi";
+      # The 13700KF has no iGPU: encode on the RTX 4080.
+      encoder = "nvenc";
     };
     applications = {
       apps = [

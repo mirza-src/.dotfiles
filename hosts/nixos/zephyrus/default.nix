@@ -7,7 +7,6 @@
   imports = [
     ./programs.nix
     ./users.nix
-    ./sunshine.nix
 
     ./hardware-configuration.nix
 
