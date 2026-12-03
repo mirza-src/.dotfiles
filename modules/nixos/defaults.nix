@@ -13,8 +13,15 @@ in
   config = lib.mkIf cfg.enable {
     boot.supportedFilesystems = [ "ntfs" ];
 
-    # Keep /boot (1 GB ESP) from filling up.
+    # Keep /boot (4 GB ESP) from filling up.
     boot.loader.systemd-boot.configurationLimit = lib.mkDefault 5;
+
+    # Leave the firmware's boot list alone: the firmware boots systemd-boot
+    # through its own "UEFI OS" entry for \EFI\BOOT\BOOTX64.EFI (which bootctl
+    # installs either way), so no stale "Linux Boot Manager" entries pile up.
+    # With Windows on another disk (legion), keep "UEFI OS" first in the BIOS
+    # boot order; a Windows update can put "Windows Boot Manager" back first.
+    boot.loader.efi.canTouchEfiVariables = lib.mkDefault false;
 
     # Display name (AirDrop, Bluetooth, GNOME/KDE): systemd's pretty hostname.
     environment.etc."machine-info".text = ''

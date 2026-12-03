@@ -92,7 +92,6 @@
 
   modules.silent-boot.enable = true;
   boot.loader.systemd-boot.enable = true;
-  boot.loader.efi.canTouchEfiVariables = true;
 
   services.xserver.enable = true;
   modules.desktop.enable = true;

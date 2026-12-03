@@ -128,7 +128,6 @@
   modules.silent-boot.enable = true;
   # modules.secure-boot.enable = true;
   boot.loader.systemd-boot.enable = true;
-  boot.loader.efi.canTouchEfiVariables = true;
 
   services.xserver.enable = true;
   # Default desktop: mango + DankMaterialShell + dms-greeter, DMS plugins and
