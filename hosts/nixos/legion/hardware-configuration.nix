@@ -1,6 +1,8 @@
-# Written by hand before the 4TB disk moved over from zephyrus (same
-# filesystems). Regenerate on the PC with `nixos-generate-config --show-hardware-config`
-# and keep the fileSystems below unless the disk layout changed.
+# Written by hand for the 4TB disk, partitioned and installed from zephyrus
+# (whose generated config would describe the laptop): 4GB ESP first, then
+# btrfs with @, @home and a nested /swap subvolume. Regenerate on the PC with
+# `nixos-generate-config --show-hardware-config` to pick up its exact modules,
+# keeping the fileSystems below.
 {
   config,
   lib,
@@ -26,20 +28,19 @@
   boot.extraModulePackages = [ ];
 
   fileSystems."/" = {
-    device = "/dev/disk/by-uuid/10d0fa4d-145c-42d5-99eb-58b736fbd6dd";
+    device = "/dev/disk/by-uuid/0b6fb315-7bb0-4d45-8283-87633dcb0a75";
     fsType = "btrfs";
     options = [ "subvol=@" ];
   };
 
   fileSystems."/home" = {
-    device = "/dev/disk/by-uuid/10d0fa4d-145c-42d5-99eb-58b736fbd6dd";
+    device = "/dev/disk/by-uuid/0b6fb315-7bb0-4d45-8283-87633dcb0a75";
     fsType = "btrfs";
     options = [ "subvol=@home" ];
   };
 
-  # TODO: switch to the new 4GB ESP once it exists (migration step 6).
   fileSystems."/boot" = {
-    device = "/dev/disk/by-uuid/6EA9-5E67";
+    device = "/dev/disk/by-uuid/331D-6C69";
     fsType = "vfat";
     options = [
       "fmask=0077"
