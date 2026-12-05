@@ -62,6 +62,11 @@
   modules.audio.enable = true;
   modules.bluetooth.enable = true;
   modules.gpu.nvidia.enable = true;
+  # legion-lights toggle; sleeps in s2idle while lit (modules/nixos/legion-lights.nix)
+  modules.legion-lights = {
+    enable = true;
+    sleepWithLights = true;
+  };
   modules.onepassword.enable = true;
   modules.gaming.enable = true;
   modules.tailscale.enable = true;
