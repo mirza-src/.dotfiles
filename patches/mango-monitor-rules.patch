@@ -1,0 +1,112 @@
+diff -ru a/src/manage/monitor.c b/src/manage/monitor.c
+--- a/src/manage/monitor.c	2026-12-05 15:57:07.739126343 +0100
++++ b/src/manage/monitor.c	2026-12-05 15:57:27.375014661 +0100
+@@ -45,6 +45,7 @@
+ #include <wlr/types/wlr_session_lock_v1.h>
+ #include <wlr/types/wlr_single_pixel_buffer_v1.h>
+ #include <wlr/types/wlr_switch.h>
++#include <ctype.h>
+ 
+ bool is_special_active(const Monitor *m) {
+ 	return m && !m->isoverview && (m->tagset[m->seltags] & TAG0_MASK);
+@@ -338,6 +339,20 @@
+ 		server.output_layout, closest_x, closest_y));
+ }
+ 
++// Compares a rule value with an output's make/model/serial, ignoring the
++// actual value's surrounding whitespace: EDID strings are often space-padded
++// (e.g. "ATNA40CU05-0 "), while config values are trimmed when parsed.
++static bool output_field_matches(const char *rule, const char *actual) {
++	if (!actual)
++		return false;
++	while (isspace((unsigned char)*actual))
++		actual++;
++	size_t len = strlen(actual);
++	while (len > 0 && isspace((unsigned char)actual[len - 1]))
++		len--;
++	return strlen(rule) == len && strncmp(rule, actual, len) == 0;
++}
++
+ bool match_monitor_spec(char *spec, Monitor *m) {
+ 	if (!spec || !m)
+ 		return false;
+@@ -384,17 +399,15 @@
+ 			match = false;
+ 	}
+ 	if (make_rule) {
+-		if (!m->wlr_output->make || strcmp(make_rule, m->wlr_output->make) != 0)
++		if (!output_field_matches(make_rule, m->wlr_output->make))
+ 			match = false;
+ 	}
+ 	if (model_rule) {
+-		if (!m->wlr_output->model ||
+-			strcmp(model_rule, m->wlr_output->model) != 0)
++		if (!output_field_matches(model_rule, m->wlr_output->model))
+ 			match = false;
+ 	}
+ 	if (serial_rule) {
+-		if (!m->wlr_output->serial ||
+-			strcmp(serial_rule, m->wlr_output->serial) != 0)
++		if (!output_field_matches(serial_rule, m->wlr_output->serial))
+ 			match = false;
+ 	}
+ 
+@@ -562,15 +575,12 @@
+ bool monitor_matches_rule(Monitor *m, const ConfigMonitorRule *rule) {
+ 	if (rule->name != NULL && !regex_match(rule->name, m->wlr_output->name))
+ 		return false;
+-	if (rule->make != NULL && (m->wlr_output->make == NULL ||
+-							   strcmp(rule->make, m->wlr_output->make) != 0))
++	if (rule->make != NULL && !output_field_matches(rule->make, m->wlr_output->make))
+ 		return false;
+-	if (rule->model != NULL && (m->wlr_output->model == NULL ||
+-								strcmp(rule->model, m->wlr_output->model) != 0))
++	if (rule->model != NULL && !output_field_matches(rule->model, m->wlr_output->model))
+ 		return false;
+ 	if (rule->serial != NULL &&
+-		(m->wlr_output->serial == NULL ||
+-		 strcmp(rule->serial, m->wlr_output->serial) != 0))
++		!output_field_matches(rule->serial, m->wlr_output->serial))
+ 		return false;
+ 	return true;
+ }
+@@ -765,7 +775,9 @@
+ 	wlr_output_state_set_transform(&pending, rr);
+ 	wlr_output_state_set_enabled(&pending, true);
+ 
+-	for (ji = 0; ji < config.monitor_rules_count; ji++) {
++	// The last matching rule wins, as on reload (reapply.c), so a later file
++	// (e.g. per-user outputs) overrides an earlier one (per-host defaults).
++	for (ji = config.monitor_rules_count - 1; ji >= 0; ji--) {
+ 		r = &config.monitor_rules[ji];
+ 
+ 		if (monitor_matches_rule(m, r)) {
+@@ -775,7 +787,7 @@
+ 			if (apply_rule_to_state(m, r, &pending)) {
+ 				custom_monitor_mode = true;
+ 			}
+-			break; // Applies only the first matching rule.
++			break; // Applies only the last matching rule.
+ 		}
+ 	}
+ 
+diff -ru a/src/manage/xwayland_primary.c b/src/manage/xwayland_primary.c
+--- a/src/manage/xwayland_primary.c	2026-12-05 15:57:07.730905361 +0100
++++ b/src/manage/xwayland_primary.c	2026-12-05 15:57:44.326509171 +0100
+@@ -268,13 +268,13 @@
+ 			first = m;
+ 		}
+ 
+-		/* Only the first matching rule applies to a monitor. */
+-		for (i = 0; i < config.monitor_rules_count; i++) {
++		/* Only the last matching rule applies to a monitor (createmon). */
++		for (i = config.monitor_rules_count - 1; i >= 0; i--) {
+ 			if (monitor_matches_rule(m, &config.monitor_rules[i])) {
+ 				break;
+ 			}
+ 		}
+-		if (i >= config.monitor_rules_count) {
++		if (i < 0) {
+ 			continue;
+ 		}
+ 		if (config.monitor_rules[i].primary) {

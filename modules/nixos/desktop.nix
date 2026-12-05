@@ -71,7 +71,12 @@ in
             scenefx = inputs.mangowm.inputs.scenefx.packages.${system}.default;
           }).overrideAttrs
             (old: {
-              patches = (old.patches or [ ]) ++ [ ../../patches/mango-global-tags.patch ];
+              patches = (old.patches or [ ]) ++ [
+                ../../patches/mango-global-tags.patch
+                # Last matching monitor_rule wins (host defaults, then user
+                # overrides); make/model/serial match space-padded EDID values.
+                ../../patches/mango-monitor-rules.patch
+              ];
             });
       })
     ];
