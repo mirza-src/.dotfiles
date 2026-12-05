@@ -10,6 +10,8 @@
   "batteryCriticalNotificationType": 0,
   "batteryAutoPowerSaver": true,
   "lowerDisplayRefreshRateOnBattery": true,
+  "osdDoNotDisturbEnabled": true,
+  "osdMediaPlaybackEnabled": true,
   "builtInPluginSettings": {
     "dms_settings_search": {
       "trigger": "?"
