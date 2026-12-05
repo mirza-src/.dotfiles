@@ -118,6 +118,35 @@
 
   services.xserver.enable = true;
   modules.desktop.enable = true;
+  modules.desktop.monitors = {
+    lg-ultrafine = {
+      match = {
+        make = "LG Electronics";
+        model = "LG ULTRAFINE";
+      };
+      settings = {
+        width = 3840;
+        height = 2160;
+        refresh = "144.05";
+        x = 0;
+        y = 0;
+        scale = 2;
+      };
+    };
+    # No position yet: mango places it next to the others.
+    tcl-tv = {
+      match = {
+        make = "TCL Corporation";
+        model = "Beyond TV";
+      };
+      settings = {
+        width = 3840;
+        height = 2160;
+        refresh = 60;
+        scale = 2;
+      };
+    };
+  };
 
   virtualisation.docker.enable = true;
   networking.nftables.enable = true;
