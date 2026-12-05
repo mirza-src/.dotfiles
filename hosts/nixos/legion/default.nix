@@ -75,6 +75,20 @@
       subvolumeId = 264; # @shared at /mnt/shared (`btrfs subvolume list /`)
     };
   };
+  # Games and their Steam settings (modules/nixos/games.nix), by Steam App ID
+  # (store page URL). Shared with Windows through Proton unless library =
+  # "local" (anti-cheat, Proton trouble).
+  modules.games = {
+    enable = true;
+    sharedLibrary = "/mnt/shared/Games/SteamLibrary";
+    onSteamRunning = "restart";
+  };
+  programs.steam.config.apps = {
+    "275850".name = "No Man's Sky";
+    "728880".name = "Overcooked! 2";
+    "3527290".name = "PEAK";
+    "1091500".name = "Cyberpunk 2077";
+  };
   modules.tailscale.enable = true;
   modules.tailscale.domain = "tailc4d4bc.ts.net"; # https://legion.tailc4d4bc.ts.net
   # Serves its store to the other machines and builds for them
