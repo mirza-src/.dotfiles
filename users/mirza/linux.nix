@@ -38,6 +38,16 @@ lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
     ./.config/mango
   ];
 
+  # My games on every machine (modules/home-manager/games.nix), on top of the
+  # machine's own list; shared with Windows unless library = "local".
+  modules.games = {
+    enable = true;
+    onSteamRunning = "restart";
+  };
+  programs.steam.config.apps = {
+    # "1091500".name = "Cyberpunk 2077";
+  };
+
   # ~ synced between the two NixOS machines (modules/home-manager/home-sync.nix).
   # TODO: enable once the disks are swapped and fill in `syncthing device-id`
   # from each machine.
