@@ -30,13 +30,19 @@
   fileSystems."/" = {
     device = "/dev/disk/by-uuid/0b6fb315-7bb0-4d45-8283-87633dcb0a75";
     fsType = "btrfs";
-    options = [ "subvol=@" ];
+    options = [
+      "subvol=@"
+      "compress=zstd:1" # filesystem-wide (incl. @home, @shared), set by the first mount
+    ];
   };
 
   fileSystems."/home" = {
     device = "/dev/disk/by-uuid/0b6fb315-7bb0-4d45-8283-87633dcb0a75";
     fsType = "btrfs";
-    options = [ "subvol=@home" ];
+    options = [
+      "subvol=@home"
+      "compress=zstd:1"
+    ];
   };
 
   fileSystems."/boot" = {
