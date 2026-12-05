@@ -1,0 +1,206 @@
+--- a/Common/settings/SettingsStore.js
++++ b/Common/settings/SettingsStore.js
+@@ -222,6 +222,90 @@
+     });
+ }
+ 
++// Host defaults (/etc/xdg/dms) load under the user's files and a save keeps
++// only what differs from them. Objects merge key by key; lists of objects
++// with an `id` (bars, docks, widgets) merge item by item, the user's list
++// setting order and membership; anything else replaces.
++function isPlainObject(value) {
++    return value !== null && typeof value === "object" && !Array.isArray(value);
++}
++
++function isIdList(value) {
++    return Array.isArray(value) && value.length > 0 && value.every(function (item) {
++        return isPlainObject(item) && typeof item.id === "string";
++    });
++}
++
++function findById(list, id) {
++    for (var i = 0; i < list.length; i++) {
++        if (list[i].id === id)
++            return list[i];
++    }
++    return undefined;
++}
++
++function deepMerge(base, over) {
++    if (over === undefined)
++        return Util.cloneDef(base);
++    if (isPlainObject(base) && isPlainObject(over)) {
++        var out = Util.cloneDef(base);
++        for (var k in over)
++            out[k] = deepMerge(base[k], over[k]);
++        return out;
++    }
++    if (isIdList(base) && isIdList(over)) {
++        return over.map(function (item) {
++            return deepMerge(findById(base, item.id), item);
++        });
++    }
++    return Util.cloneDef(over);
++}
++
++// What `value` changes on top of `base` (undefined: nothing). An id-list item
++// missing from `base` is compared with `newItem` instead. A key removed from
++// an object can't be expressed, so the host's comes back.
++function deepDiff(value, base, newItem) {
++    if (Util.isDefault(value, base))
++        return undefined;
++    if (isPlainObject(value) && isPlainObject(base)) {
++        var out = {};
++        for (var k in value) {
++            var d = k in base ? deepDiff(value[k], base[k]) : value[k];
++            if (d !== undefined)
++                out[k] = d;
++        }
++        return Object.keys(out).length ? out : undefined;
++    }
++    if (isIdList(value) && isIdList(base)) {
++        return value.map(function (item) {
++            return Object.assign({
++                id: item.id
++            }, deepDiff(item, findById(base, item.id) || newItem || {}));
++        });
++    }
++    return value;
++}
++
++// Host settings over the built-in defaults, so a partial object (e.g.
++// cursorSettings with only a theme) keeps the default's other fields.
++function withSpecDefaults(system) {
++    var out = {};
++    for (var k in system) {
++        var spec = SpecModule.SPEC[k];
++        out[k] = spec && isPlainObject(spec.def) ? deepMerge(spec.def, system[k]) : system[k];
++    }
++    return out;
++}
++
++// A host setting as the shell holds it when the user's files don't set it.
++function systemValue(key, system, root) {
++    if (key === "barConfigs")
++        return withBarDefaults(system.barConfigs, root.density, root.interfaceStyle);
++    if (key === "dockConfigs")
++        return DockConfig.normalize(system.dockConfigs, DensityPresets.values("dock", root.density));
++    return system[key];
++}
++
+ function parse(root, jsonObj) {
+     jsonObj = migrateToVersion(jsonObj || {}, root.settingsConfigVersion) || jsonObj || {};
+     jsonObj.dockConfigs = DockConfig.normalize(jsonObj.dockConfigs, DensityPresets.values("dock", jsonObj.density));
+@@ -266,7 +350,7 @@
+     }
+ }
+ 
+-function toJson(root, setKeys) {
++function toJson(root, setKeys, system) {
+     var SPEC = SpecModule.SPEC;
+     var out = {};
+     for (var k in SPEC) {
+@@ -281,6 +365,12 @@
+             value = withoutInstancePositions(value);
+         if (k === "builtInPluginSettings")
+             value = withoutSessionBackedPluginState(value);
++        if (system && k in system) {
++            var diff = deepDiff(value, systemValue(k, system, root), k === "barConfigs" ? barDefault(root.density, root.interfaceStyle) : undefined);
++            if (diff !== undefined)
++                out[k] = diff;
++            continue;
++        }
+         if (!setKeys.has(k) && Util.isDefault(value, densityDefault(k, root.density, root.interfaceStyle)))
+             continue;
+         if (k === "barConfigs")
+--- a/Common/SettingsData.qml
++++ b/Common/SettingsData.qml
+@@ -2233,6 +2233,7 @@
+         const prevFrameEnabled = frameEnabled;
+         const prevFrameMode = frameMode;
+         unsavedChanges = loadedSettings !== JSON.stringify(obj);
++        obj = Store.deepMerge(_systemSettings(), obj);
+         Store.parse(root, Object.assign(obj, AdminPolicy.lockSettings));
+ 
+         // set() enforces this pair, but a hand-edited settings bypass set() entirely.
+@@ -2318,7 +2319,7 @@
+                 setKeys.add(key);
+             }
+         }
+-        return Store.toJson(root, setKeys);
++        return Store.toJson(root, setKeys, _systemSettings());
+     }
+     function getCurrentSettingsJson() {
+         return JSON.stringify(_getCurrentSettings(), null, 2);
+@@ -2326,7 +2327,7 @@
+ 
+     function _resetPluginSettings() {
+         _pluginParseError = false;
+-        pluginSettings = {};
++        pluginSettings = Store.deepMerge(_systemPluginSettings(), {});
+     }
+ 
+     function _pluginSettingsErrorCode(error) {
+@@ -2369,11 +2370,7 @@
+         _pluginSettingsLoading = true;
+         _pluginParseError = false;
+         try {
+-            if (content && content.trim()) {
+-                pluginSettings = JSON.parse(content);
+-            } else {
+-                pluginSettings = {};
+-            }
++            pluginSettings = Store.deepMerge(_systemPluginSettings(), content && content.trim() ? JSON.parse(content) : {});
+         } catch (e) {
+             _pluginParseError = true;
+             const msg = e.message;
+@@ -2447,7 +2444,7 @@
+     function savePluginSettings() {
+         if (_pluginSettingsLoading || _pluginParseError)
+             return;
+-        pluginSettingsFile.setText(JSON.stringify(pluginSettings, null, 2));
++        pluginSettingsFile.setText(JSON.stringify(Store.deepDiff(pluginSettings, _systemPluginSettings()) || {}, null, 2));
+         settingsSaved();
+     }
+ 
+@@ -4403,6 +4400,40 @@
+         return true;
+     }
+ 
++    // Host defaults under the user's settings.json and plugin_settings.json
++    // (Store.deepMerge); read-only, a save writes only the user's changes.
++    function _readSystemJson(file) {
++        try {
++            const text = file.text();
++            return text && text.trim() ? JSON.parse(text) : {};
++        } catch (e) {
++            log.warn("Ignoring unreadable " + file.path + ":", e.message || String(e));
++            return {};
++        }
++    }
++    function _systemSettings() {
++        return Store.withSpecDefaults(_readSystemJson(systemSettingsFile));
++    }
++    function _systemPluginSettings() {
++        return _readSystemJson(systemPluginSettingsFile);
++    }
++    FileView {
++        id: systemSettingsFile
++
++        path: "/etc/xdg/dms/settings.json"
++        blockLoading: true
++        printErrors: false
++    }
++    FileView {
++        id: systemPluginSettingsFile
++
++        path: "/etc/xdg/dms/plugin_settings.json"
++        blockLoading: true
++        printErrors: false
++        // Plugin settings may have loaded before this file did.
++        onLoaded: root.loadPluginSettings()
++    }
++
+     SettingsFile {
+         id: defaultSettingsFile
+ 

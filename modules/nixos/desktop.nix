@@ -3,9 +3,10 @@
 #
 # Users get it by default. A user who brings their own shell/compositor sets
 # `modules.desktop.useDefault = false` in home-manager, which masks the DMS
-# user service for them (modules/home-manager/desktop.nix). Personal DMS and
-# mango config (settings.json, plugin_settings.json, mango/config.conf) stays
-# in each user's home-manager.
+# user service for them (modules/home-manager/desktop.nix). Host DMS and mango
+# config is set here and in the host (modules.desktop.dms, .monitors), personal
+# config (settings.json, plugin_settings.json, mango/config.conf) in each
+# user's home-manager, loaded on top.
 {
   config,
   lib,
@@ -35,6 +36,9 @@ let
       # instead of the connector, as DMS already does for niri and Hyprland;
       # its includes also accept `source_optional=` (mango/config.conf).
       patch -d $out/share/quickshell/dms -p1 < ${../../patches/dms-mango-outputs-by-model.patch}
+      # Host defaults in /etc/xdg/dms, deep-merged under the user's settings
+      # (modules.desktop.dms).
+      patch -d $out/share/quickshell/dms -p1 < ${../../patches/dms-system-settings.patch}
     '';
   });
   dmsPlugins = inputs.dms-plugin-registry.packages.${system};
@@ -48,6 +52,9 @@ let
     cp ${pkgs.glib.getSchemaPath pkgs.gsettings-desktop-schemas}/*.xml $out/
     glib-compile-schemas $out
   '';
+
+  dmsSettings = (pkgs.formats.json { }).generate "dms-settings.json" cfg.dms.settings;
+  dmsPluginSettings = (pkgs.formats.json { }).generate "dms-plugin-settings.json" cfg.dms.pluginSettings;
 
   # The installed autostart entry `name`, with mango added to its NotShowIn
   # (Hidden, i.e. absent, when nothing installs it).
@@ -120,6 +127,34 @@ in
         included. A user's own changes (DMS's Displays settings,
         ~/.config/mango/dms/outputs.conf) come later and win.
       '';
+    };
+
+    dms = {
+      settings = lib.mkOption {
+        inherit (pkgs.formats.json { }) type;
+        default = { };
+        example = {
+          batteryChargeLimit = 80;
+        };
+        description = ''
+          This machine's DMS settings (/etc/xdg/dms/settings.json), deep-merged
+          under each user's ~/.config/dms/settings.json
+          (patches/dms-system-settings.patch). A user's changes win and are all
+          DMS writes to their file.
+        '';
+      };
+      pluginSettings = lib.mkOption {
+        inherit (pkgs.formats.json { }) type;
+        default = { };
+        example = {
+          rogControl.chassis = "Platinum White";
+        };
+        description = ''
+          This machine's DMS plugin settings (/etc/xdg/dms/plugin_settings.json),
+          like `settings` but under ~/.config/dms/plugin_settings.json. Every
+          plugin installed here is enabled by default.
+        '';
+      };
     };
   };
 
@@ -220,14 +255,16 @@ in
         enable = true; # user service, bound to graphical-session.target
         restartIfChanged = true;
       };
-      # Installed to /etc/xdg/quickshell/dms-plugins. Each user enables the
-      # ones they want in their own ~/.config/dms/plugin_settings.json.
-      # Plugin code comes from dms-plugin-registry unless src is overridden
-      # (mkForce: the registry module sets src at the same priority).
+      # Installed to /etc/xdg/quickshell/dms-plugins and enabled by default
+      # (modules.desktop.dms.pluginSettings); a user can turn one off in their
+      # ~/.config/dms/plugin_settings.json. Plugin code comes from
+      # dms-plugin-registry unless src is overridden (mkForce: the registry
+      # module sets src at the same priority).
       plugins = {
         screencastPicker.enable = true;
         rogControl = {
-          enable = true; # asusctl: platform profile, Aura RGB, charge limit
+          # asusctl: platform profile, Aura RGB, charge limit.
+          enable = config.services.asusd.enable;
           # Patched bar pill: with "Show platform profile in bar" on (default),
           # show only the performance-profile icon (no keyboard icon or
           # brightness bars), and use the pointing-hand cursor like other
@@ -283,12 +320,32 @@ in
       };
     };
     systemd.user.services.dms.environment.GSETTINGS_SCHEMA_DIR = "${gsettingsSchemas}";
+
+    # Host DMS settings (modules.desktop.dms). DMS reads them at start, so a
+    # change restarts it.
+    environment.etc."xdg/dms/settings.json".source = dmsSettings;
+    environment.etc."xdg/dms/plugin_settings.json".source = dmsPluginSettings;
+    systemd.user.services.dms.restartTriggers = [
+      dmsSettings
+      dmsPluginSettings
+    ];
+    modules.desktop.dms = {
+      settings = {
+        # mango monitor rules (modules.desktop.monitors) match by model.
+        displayNameMode = "model";
+        launchPrefix = "app2unit";
+        cursorSettings.theme = "Adwaita"; # the greeter's (size 24 is the default)
+      };
+      pluginSettings = lib.mapAttrs (_: _: { enabled = lib.mkDefault true; }) (
+        lib.filterAttrs (_: plugin: plugin.enable) config.programs.dank-material-shell.plugins
+      );
+    };
     # The DMS NixOS module defaults power-profiles-daemon on; with TLP its
     # `pd` option provides the same D-Bus interface, and the two conflict.
     services.power-profiles-daemon.enable = lib.mkIf config.services.tlp.enable false;
 
     environment.systemPackages = with pkgs; [
-      app2unit # DMS launchPrefix (each user's dms/settings.json)
+      app2unit # DMS launchPrefix (modules.desktop.dms.settings)
       xwayland-satellite
       wl-clipboard
       cliphist
