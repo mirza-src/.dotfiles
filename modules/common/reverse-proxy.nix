@@ -78,7 +78,8 @@ let
     https://${config.networking.hostName}.${ts.domain} {
       import routes
     }
-  '';
+  ''
+  + cfg.extraSites;
 in
 {
   options.modules.reverse-proxy = {
@@ -122,6 +123,12 @@ in
       type = types.lines;
       default = "";
       description = "Further Caddy directives inside the site, for routes that need more than a proxy.";
+    };
+
+    extraSites = mkOption {
+      type = types.lines;
+      default = "";
+      description = "Further Caddy sites (outside the routes above), e.g. a localhost-only one for Tailscale Funnel.";
     };
 
     caddyfile = mkOption {
