@@ -247,5 +247,9 @@ in
       "interface-name:awdlibss0"
     ];
     networking.firewall.interfaces.awdl0.allowedTCPPorts = [ 8771 ]; # omdrop receiver
+
+    # ── Peripherals ──────────────────────────────────────────────────
+    # QMK/VIA keyboards (NuPhy) configurable from the browser on any desk.
+    hardware.keyboard.qmk.enable = true;
   };
 }
