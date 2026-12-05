@@ -48,6 +48,21 @@ let
     cp ${pkgs.glib.getSchemaPath pkgs.gsettings-desktop-schemas}/*.xml $out/
     glib-compile-schemas $out
   '';
+
+  # The installed autostart entry `name`, with mango added to its NotShowIn
+  # (Hidden, i.e. absent, when nothing installs it).
+  notInMango = name: {
+    source = pkgs.runCommand "${name}.desktop" { } ''
+      src=${config.system.path}/etc/xdg/autostart/${name}.desktop
+      if [ ! -e $src ]; then
+        printf '[Desktop Entry]\nHidden=true\n' > $out
+      elif grep -q '^NotShowIn=' $src; then
+        sed '/^NotShowIn=/s/;*$/;mango;/' $src > $out
+      else
+        sed '/^\[Desktop Entry\]/a NotShowIn=mango;' $src > $out
+      fi
+    '';
+  };
 in
 {
   imports = [
@@ -300,6 +315,13 @@ in
         ln -s ${omdrop}/share/mime/packages/netmojo.omdrop-webloc.xml $out/share/mime/packages/
       '')
     ];
+
+    # Tray applets other modules install (Cinnamon for xrdp, printing):
+    # DMS covers them in mango. Same-named entries in /etc/xdg shadow the
+    # package's, as /etc/xdg comes first in XDG_CONFIG_DIRS.
+    environment.etc."xdg/autostart/blueman.desktop" = notInMango "blueman";
+    environment.etc."xdg/autostart/nm-applet.desktop" = notInMango "nm-applet";
+    environment.etc."xdg/autostart/print-applet.desktop" = notInMango "print-applet";
 
     # ── Plugin backends that need the system ─────────────────────────
     # Phone Connect: KDE Connect daemon, opens TCP/UDP 1714-1764.
