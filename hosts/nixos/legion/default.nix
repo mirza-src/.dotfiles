@@ -20,12 +20,10 @@
 
   boot.kernelParams = [
     "kvm.enable_virt_at_load=0"
-    "secretmem.enable=0" # see zephyrus: Bitwarden would block hibernation
-    "hibernate.compressor=lz4"
   ];
 
-  # Swap file for hibernation (power key, modules/nixos/defaults.nix). The
-  # same file zephyrus used on this disk, so it isn't recreated.
+  # Swap file (no hibernation here: modules.windows.shares). The same file zephyrus
+  # used on this disk, so it isn't recreated.
   swapDevices = [
     {
       device = "/swap/swapfile";
@@ -69,6 +67,14 @@
   };
   modules.onepassword.enable = true;
   modules.gaming.enable = true;
+  # Windows on the other NVMe (modules/nixos/windows.nix).
+  modules.windows = {
+    mounts.ntfs.windows.device = "/dev/disk/by-uuid/5CB0D388B0D366D4"; # /mnt/windows
+    shares.btrfs.shared = {
+      device = "/dev/disk/by-uuid/0b6fb315-7bb0-4d45-8283-87633dcb0a75"; # the system filesystem
+      subvolumeId = 264; # @shared at /mnt/shared (`btrfs subvolume list /`)
+    };
+  };
   modules.tailscale.enable = true;
   modules.tailscale.domain = "tailc4d4bc.ts.net"; # https://legion.tailc4d4bc.ts.net
   # Serves its store to the other machines and builds for them
