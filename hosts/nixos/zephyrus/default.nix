@@ -133,6 +133,51 @@
   # Default desktop: mango + DankMaterialShell + dms-greeter, DMS plugins and
   # their system-level backends (modules/nixos/desktop.nix).
   modules.desktop.enable = true;
+  modules.desktop.monitors = {
+    # eDP-1 on the iGPU, eDP-2 on the dGPU: matched by make/model instead.
+    internal = {
+      match = {
+        make = "Samsung Display Corp.";
+        model = "ATNA40CU05-0";
+      };
+      settings = {
+        width = 2880;
+        height = 1800;
+        refresh = "60.001";
+        x = 0;
+        y = 0;
+        scale = 2;
+      };
+    };
+    # Left of the laptop.
+    lg-ultrafine = {
+      match = {
+        make = "LG Electronics";
+        model = "LG ULTRAFINE";
+      };
+      settings = {
+        width = 3840;
+        height = 2160;
+        refresh = "144.05";
+        x = -1920;
+        y = 0;
+        scale = 2;
+      };
+    };
+    # No position yet: mango places it next to the others.
+    tcl-tv = {
+      match = {
+        make = "TCL Corporation";
+        model = "Beyond TV";
+      };
+      settings = {
+        width = 3840;
+        height = 2160;
+        refresh = 60;
+        scale = 2;
+      };
+    };
+  };
   # Face authentication (Gaze): sudo, polkit and the DMS lock screen, password
   # stays as fallback. The RGB and IR cameras share one USB id; for the IR
   # camera Gaze picks the mono (GREY) node of that device.
