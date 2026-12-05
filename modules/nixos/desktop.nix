@@ -36,6 +36,9 @@ let
       # instead of the connector, as DMS already does for niri and Hyprland;
       # its includes also accept `source_optional=` (mango/config.conf).
       patch -d $out/share/quickshell/dms -p1 < ${../../patches/dms-mango-outputs-by-model.patch}
+      # The bar's battery widget hides without a battery (desktops), like the
+      # rest of DMS's battery UI; upstream shows a plug icon.
+      patch -d $out/share/quickshell/dms -p1 < ${../../patches/dms-battery-widget-needs-battery.patch}
       # Host defaults in /etc/xdg/dms, deep-merged under the user's settings
       # (modules.desktop.dms).
       patch -d $out/share/quickshell/dms -p1 < ${../../patches/dms-system-settings.patch}

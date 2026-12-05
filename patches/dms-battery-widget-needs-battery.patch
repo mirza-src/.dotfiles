@@ -1,0 +1,11 @@
+--- a/Modules/DBar/Widgets/Battery.qml
++++ b/Modules/DBar/Widgets/Battery.qml
+@@ -158,7 +158,7 @@
+ 
+     signal toggleBatteryPopup
+ 
+-    visible: true
++    visible: BatteryService.batteryAvailable
+ 
+     content: Component {
+         Item {
