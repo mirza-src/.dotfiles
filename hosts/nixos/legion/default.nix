@@ -90,6 +90,21 @@
     ];
   };
 
+  # Remote desktops for others on the GPU (modules/nixos/remote-desktop).
+  # desktops.gnome.enable would add GNOME, but swaps dms-greeter for GDM.
+  modules.remote-desktop = {
+    enable = true;
+    users = {
+      mirza = {
+        priority = 1000;
+        tailscaleLogin = "mirzaesaaf@gmail.com";
+      };
+      maira.priority = 100;
+    };
+    guacamole.enable = true;
+    gateway.enable = true;
+  };
+
   modules.silent-boot.enable = true;
   boot.loader.systemd-boot.enable = true;
 
