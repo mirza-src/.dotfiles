@@ -133,6 +133,8 @@
   # Default desktop: mango + DankMaterialShell + dms-greeter, DMS plugins and
   # their system-level backends (modules/nixos/desktop.nix).
   modules.desktop.enable = true;
+  modules.desktop.dms.settings.batteryChargeLimit = 80;
+  modules.desktop.dms.pluginSettings.rogControl.chassis = "Platinum White";
   modules.desktop.monitors = {
     # eDP-1 on the iGPU, eDP-2 on the dGPU: matched by make/model instead.
     internal = {
