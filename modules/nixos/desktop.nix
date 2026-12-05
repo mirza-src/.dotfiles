@@ -57,7 +57,56 @@ in
     inputs.dms-plugin-registry.nixosModules.default
   ];
 
-  options.modules.desktop.enable = lib.mkEnableOption "the default desktop (mango + DankMaterialShell + dms-greeter)";
+  options.modules.desktop = {
+    enable = lib.mkEnableOption "the default desktop (mango + DankMaterialShell + dms-greeter)";
+
+    monitors = lib.mkOption {
+      type = lib.types.attrsOf (
+        lib.types.submodule {
+          options = {
+            match = lib.mkOption {
+              type = lib.types.attrsOf lib.types.str;
+              example = {
+                make = "LG Electronics";
+                model = "LG ULTRAFINE";
+              };
+              description = ''
+                How mango finds the monitor: `make`, `model`, `serial` (as
+                `wlr-randr` shows them) or a `name` regex. Make/model hold on
+                any port; `name` is for connectors that never change (eDP).
+              '';
+            };
+            settings = lib.mkOption {
+              type = lib.types.attrsOf (
+                lib.types.oneOf [
+                  lib.types.int
+                  lib.types.float
+                  lib.types.str
+                ]
+              );
+              default = { };
+              example = {
+                width = 3840;
+                height = 2160;
+                refresh = "144.05";
+                x = 0;
+                y = 0;
+                scale = 2;
+              };
+              description = "Further monitor_rule fields; without x/y mango places the monitor itself.";
+            };
+          };
+        }
+      );
+      default = { };
+      description = ''
+        This machine's monitor layout, in the system mango config
+        (/etc/mango/config.conf) that every mango loads first, the greeter's
+        included. A user's own changes (DMS's Displays settings,
+        ~/.config/mango/dms/outputs.conf) come later and win.
+      '';
+    };
+  };
 
   config = lib.mkIf cfg.enable {
     # ── Compositor, session and display manager ──────────────────────
@@ -102,6 +151,18 @@ in
       enable = true;
       compositor.name = lib.mkDefault "mango";
     };
+
+    # System mango config, loaded before each user's (mango-system-config.patch):
+    # the host's monitor layout (modules.desktop.monitors), by make/model.
+    environment.etc."mango/config.conf".text = lib.concatLines (
+      lib.mapAttrsToList (
+        label: monitor:
+        "# ${label}\nmonitor_rule="
+        + lib.concatStringsSep "," (
+          lib.mapAttrsToList (k: v: "${k}:${toString v}") (monitor.match // monitor.settings)
+        )
+      ) cfg.monitors
+    );
     # mango starts mango-session.target (-> graphical-session.target) itself,
     # so the greeter's session started the shell too. uwsm already provides
     # graphical-session.target for logins, so mask it.
