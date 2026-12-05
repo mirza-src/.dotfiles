@@ -1,0 +1,66 @@
+# Games for every user of this machine (see ../steam-games.nix), plus the
+# machine's shared Steam library. Users add their own in Home Manager
+# (modules/home-manager/games.nix); both lists merge per user.
+{
+  lib,
+  pkgs,
+  config,
+  inputs,
+  ...
+}:
+let
+  cfg = config.modules.games;
+  normalUsers = lib.filter (user: user.isNormalUser) (lib.attrValues config.users.users);
+in
+{
+  imports = [
+    inputs.steam-config-nix.nixosModules.default
+    ../steam-games.nix
+  ];
+
+  options.modules.games.sharedLibrary = lib.mkOption {
+    type = lib.types.nullOr lib.types.str;
+    default = null;
+    example = "/mnt/shared/Games/SteamLibrary";
+    description = "Steam library shared with Windows, for games with `library = \"shared\"`.";
+  };
+
+  config = lib.mkIf cfg.enable {
+    assertions = [
+      {
+        assertion = config.programs.steam.enable;
+        message = "modules.games needs Steam (programs.steam, modules.gaming).";
+      }
+    ];
+
+    environment.etc."steam-games.json".text = builtins.toJSON {
+      libraries = lib.optionalAttrs (cfg.sharedLibrary != null) { shared = cfg.sharedLibrary; };
+      apps = cfg.list;
+    };
+
+    # The patcher runs for every normal user and fails (failing the whole
+    # activation) for one who never started Steam; skip those until they do.
+    systemd.services."steam-config-patcher@".serviceConfig.ExecCondition =
+      "${pkgs.runtimeShell} -c 'test -d \"$HOME/.local/share/Steam\"'";
+
+    # Per user like steam-config-nix's patcher: at boot and on every change of
+    # this machine's list; waits while that user's Steam runs.
+    systemd.services."steam-library-sync@" = {
+      description = "Steam libraries and game installs for %i";
+      restartTriggers = [
+        config.environment.etc."steam-games.json".text
+        cfg.syncCommand
+      ];
+      path = [ config.programs.steam.package ]; # steam -shutdown for "restart"
+      serviceConfig = {
+        Type = "exec";
+        User = "%i";
+        Group = "users";
+        ExecStart = cfg.syncCommand;
+      };
+    };
+    systemd.targets.multi-user.wants = map (
+      user: "steam-library-sync@${user.name}.service"
+    ) normalUsers;
+  };
+}

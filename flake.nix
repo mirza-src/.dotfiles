@@ -44,6 +44,12 @@ rec {
       inputs.flake-compat.follows = "devenv/flake-compat";
       inputs.git-hooks.follows = "devenv/git-hooks";
     };
+    # Steam config per game (compat tool, launch options), modules/steam-games.nix
+    steam-config-nix = {
+      url = "github:different-name/steam-config-nix";
+      inputs.nixpkgs.follows = "nixpkgs";
+      inputs.flake-parts.follows = "devenv/flake-parts";
+    };
     dank-material-shell = {
       url = "github:AvengeMedia/DankMaterialShell";
       inputs.nixpkgs.follows = "nixpkgs";
