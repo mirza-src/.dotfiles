@@ -373,6 +373,7 @@ in
         ln -s ${omdrop}/share/applications/netmojo.omdrop-links.desktop $out/share/applications/
         ln -s ${omdrop}/share/mime/packages/netmojo.omdrop-webloc.xml $out/share/mime/packages/
       '')
+      peripheral-config # keyboard/mouse configurator apps (see Peripherals)
     ];
 
     # Tray applets other modules install (Cinnamon for xrdp, printing):
@@ -409,7 +410,9 @@ in
     networking.firewall.interfaces.awdl0.allowedTCPPorts = [ 8771 ]; # omdrop receiver
 
     # ── Peripherals ──────────────────────────────────────────────────
-    # QMK/VIA keyboards (NuPhy) configurable from the browser on any desk.
+    # QMK/VIA keyboards (NuPhy) and Keychron devices configurable from the
+    # browser on any desk: udev access, plus desktop apps for VIA and
+    # Keychron Launcher (pkgs/peripheral-config, in systemPackages above).
     hardware.keyboard.qmk.enable = true;
   };
 }
