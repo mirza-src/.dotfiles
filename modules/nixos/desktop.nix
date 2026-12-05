@@ -76,6 +76,9 @@ in
                 # Last matching monitor_rule wins (host defaults, then user
                 # overrides); make/model/serial match space-padded EDID values.
                 ../../patches/mango-monitor-rules.patch
+                # /etc/mango/config.conf loads first, then the user's (or -C)
+                # config on top, instead of only as a fallback.
+                ../../patches/mango-system-config.patch
               ];
             });
       })

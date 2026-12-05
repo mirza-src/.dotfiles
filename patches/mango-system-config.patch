@@ -1,0 +1,49 @@
+diff -ru a/src/config/load.c b/src/config/load.c
+--- a/src/config/load.c	2026-12-05 15:57:07.742264759 +0100
++++ b/src/config/load.c	2026-12-05 16:07:22.205965255 +0100
+@@ -389,6 +389,16 @@
+ 
+ 	create_config_keymap();
+ 
++	// The system config (SYSCONFDIR/mango) is the first layer, the user's (or -C)
++	// config the second: later lines win, so the user overrides the system.
++	char system_filename[1024];
++	snprintf(system_filename, sizeof(system_filename), "%s/mango/config.conf",
++			 SYSCONFDIR);
++	if (access(system_filename, F_OK) != 0)
++		snprintf(system_filename, sizeof(system_filename),
++				 "%s/mango/config.toml", SYSCONFDIR);
++	bool has_system_config = access(system_filename, F_OK) == 0;
++
+ 	if (server.cli_config_path[0]) {
+ 		snprintf(filename, sizeof(filename), "%s", server.cli_config_path);
+ 	} else {
+@@ -405,21 +415,18 @@
+ 			snprintf(filename, sizeof(filename), "%s/.config/mango/config.toml",
+ 					 homedir);
+ 		}
+-
+-		if (access(filename, F_OK) != 0) {
+-			snprintf(filename, sizeof(filename), "%s/mango/config.conf",
+-					 SYSCONFDIR);
+-			if (access(filename, F_OK) != 0) {
+-				snprintf(filename, sizeof(filename), "%s/mango/config.toml",
+-						 SYSCONFDIR);
+-			}
+-		}
++		// No user config: the system one alone.
++		if (access(filename, F_OK) != 0 && has_system_config)
++			filename[0] = '\0';
+ 	}
+ 
+ 	bool parse_correct = true;
+ 	bool keybindings_conflict = false;
+ 	set_value_default();
+-	parse_correct = parse_config_file(&config, filename, true);
++	if (has_system_config)
++		parse_correct = parse_config_file(&config, system_filename, true);
++	if (filename[0])
++		parse_correct &= parse_config_file(&config, filename, true);
+ 	resolve_bindings_to_configured_layouts(&config);
+ 	set_default_key_bindings(&config);
+ 	override_config();
