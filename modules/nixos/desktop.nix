@@ -31,6 +31,10 @@ let
       # Keep Awake with "stay awake with the lid closed" doesn't lock on lid
       # close (upstream locks, since the blocked suspend would have).
       patch -d $out/share/quickshell/dms -p1 < ${../../patches/dms-no-lock-on-lid-keep-awake.patch}
+      # With displayNameMode "model", mango monitor rules match make/model/serial
+      # instead of the connector, as DMS already does for niri and Hyprland;
+      # its includes also accept `source_optional=` (mango/config.conf).
+      patch -d $out/share/quickshell/dms -p1 < ${../../patches/dms-mango-outputs-by-model.patch}
     '';
   });
   dmsPlugins = inputs.dms-plugin-registry.packages.${system};

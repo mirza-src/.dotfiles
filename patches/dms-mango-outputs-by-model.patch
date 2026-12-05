@@ -1,0 +1,126 @@
+diff -ru a/Common/ConfigIncludeResolve.js b/Common/ConfigIncludeResolve.js
+--- a/Common/ConfigIncludeResolve.js	2026-12-05 16:08:25.483839186 +0100
++++ b/Common/ConfigIncludeResolve.js	2026-12-05 16:08:25.491839171 +0100
+@@ -145,7 +145,7 @@
+ const confInclude = (name, grepPattern, includeLine) => ({
+             grepPattern: grepPattern ?? `source.*dms/${name}.conf`,
+             includeLine: includeLine ?? `source=./dms/${name}.conf`,
+-            linePattern: `^[[:space:]]*source[[:space:]]*=[^#]*dms/${name}[.]conf([[:space:]]+#.*)?[[:space:]]*$`
++            linePattern: `^[[:space:]]*source(_optional)?[[:space:]]*=[^#]*dms/${name}[.]conf([[:space:]]+#.*)?[[:space:]]*$`
+         });
+ 
+ // Each include brings its own [global], so tables appended after it cannot capture it.
+diff -ru a/Common/OutputModel.js b/Common/OutputModel.js
+--- a/Common/OutputModel.js	2026-12-05 15:58:12.204056401 +0100
++++ b/Common/OutputModel.js	2026-12-05 15:58:38.232898936 +0100
+@@ -483,6 +483,41 @@
+     return collectOutputs(content, line => parseHyprlandDisableLine(line) || parseHyprlandMonitorLine(line));
+ }
+ 
++// How a mango monitor_rule picks its output: the connector name, or in "model" mode the
++// make/model/serial (mango compares them exactly; a comma would split the rule).
++function mangoMatchFields(output, name, displayNameMode) {
++    const values = [output?.make, output?.model, output?.serial].map(v => (v || "").trim());
++    if (displayNameMode !== "model" || !values[0] || !values[1] || values.some(v => v.includes(",")))
++        return [["name", "^" + name + "$"]];
++    const fields = [["make", values[0]], ["model", values[1]]];
++    if (values[2])
++        fields.push(["serial", values[2]]);
++    return fields;
++}
++
++// A rule's output key: its connector name, or "Make Model [Serial]" (as liveIdentifiers has it).
++function mangoRuleKey(params) {
++    const name = (params.name || "").replace(/^\^/, "").replace(/\$$/, "");
++    if (name)
++        return name;
++    if (!params.make || !params.model)
++        return "";
++    return [params.make, params.model, params.serial].filter(p => p).join(" ");
++}
++
++// Keys an output's existing rules can have: its connector name or its make/model[/serial].
++function mangoOutputKeys(output, name) {
++    const keys = [name];
++    const make = (output?.make || "").trim();
++    const model = (output?.model || "").trim();
++    if (make && model) {
++        keys.push(make + " " + model);
++        if ((output.serial || "").trim())
++            keys.push(make + " " + model + " " + output.serial.trim());
++    }
++    return keys;
++}
++
+ function parseMangoRule(rule) {
+     const params = {};
+     for (const pair of rule.split(",")) {
+@@ -491,7 +526,7 @@
+             continue;
+         params[pair.substring(0, colonIdx).trim()] = pair.substring(colonIdx + 1).trim();
+     }
+-    const name = (params.name || "").replace(/^\^/, "").replace(/\$$/, "");
++    const name = mangoRuleKey(params);
+     if (!name)
+         return null;
+     return {
+@@ -530,7 +565,7 @@
+     return result;
+ }
+ 
+-const mangoModeledRuleKeys = ["name", "width", "height", "refresh", "x", "y", "scale", "rr", "vrr"];
++const mangoModeledRuleKeys = ["name", "make", "model", "serial", "width", "height", "refresh", "x", "y", "scale", "rr", "vrr"];
+ 
+ function mangoRuleFields(rule) {
+     const fields = [];
+@@ -542,16 +577,16 @@
+     return fields;
+ }
+ 
+-// Mango applies only the first matching monitor rule and resets hdr/icc/disable a rule omits,
++// Mango applies only one matching monitor rule and resets hdr/icc/disable a rule omits,
+ // so unmodeled fields of every existing rule for an output are carried into DMS's rule, first one winning.
+-function mangoMonitorRuleLines(outputsData, existingText) {
++function mangoMonitorRuleLines(outputsData, existingText, displayNameMode) {
+     const carried = {};
+     for (const line of (existingText || "").split("\n")) {
+         const match = line.trim().match(/^monitor_rule\s*=\s*(.*)$/);
+         if (!match)
+             continue;
+         const fields = mangoRuleFields(match[1]);
+-        const name = (fields.find(f => f[0] === "name")?.[1] || "").replace(/^\^/, "").replace(/\$$/, "");
++        const name = mangoRuleKey(Object.fromEntries(fields));
+         if (!name)
+             continue;
+         if (!carried[name])
+@@ -587,8 +622,16 @@
+ 
+         // Anchored: mango matches `name:` unanchored, so "DP-1" would also match "eDP-1".
+         // Mango picks the nearest mode, so the refresh keeps its fraction.
+-        const fields = ["name:^" + outputName + "$", "width:" + width, "height:" + height, "refresh:" + Number(refreshRate.toFixed(3)), "x:" + (output.logical?.x ?? 0), "y:" + (output.logical?.y ?? 0), "scale:" + (output.logical?.scale ?? 1.0), "rr:" + transformIndex(output.logical?.transform ?? "Normal"), "vrr:" + (output.vrr_enabled ? 1 : 0)];
+-        for (const [key, value] of carried[outputName] || []) {
++        const match = mangoMatchFields(output, outputName, displayNameMode).map(f => f[0] + ":" + f[1]);
++        const fields = match.concat(["width:" + width, "height:" + height, "refresh:" + Number(refreshRate.toFixed(3)), "x:" + (output.logical?.x ?? 0), "y:" + (output.logical?.y ?? 0), "scale:" + (output.logical?.scale ?? 1.0), "rr:" + transformIndex(output.logical?.transform ?? "Normal"), "vrr:" + (output.vrr_enabled ? 1 : 0)]);
++        const kept = [];
++        for (const key of mangoOutputKeys(output, outputName)) {
++            for (const field of carried[key] || []) {
++                if (!kept.some(k => k[0] === field[0]))
++                    kept.push(field);
++            }
++        }
++        for (const [key, value] of kept) {
+             if (key === "disable" && output.enabled !== undefined)
+                 continue;
+             fields.push(key + ":" + value);
+diff -ru a/Services/MangoService.qml b/Services/MangoService.qml
+--- a/Services/MangoService.qml	2026-12-05 15:58:12.205056395 +0100
++++ b/Services/MangoService.qml	2026-12-05 15:58:38.237179221 +0100
+@@ -634,7 +634,7 @@
+                     callback(false);
+                 return;
+             }
+-            const lines = ["# Auto-generated by DMS - do not edit manually", ""].concat(OutputModel.mangoMonitorRuleLines(outputsData, existing), [""]);
++            const lines = ["# Auto-generated by DMS - do not edit manually", ""].concat(OutputModel.mangoMonitorRuleLines(outputsData, existing, SettingsData.displayNameMode), [""]);
+             const content = lines.join("\n");
+ 
+             suppressWatchedConfigReloads(1500);
