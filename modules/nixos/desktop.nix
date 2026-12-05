@@ -150,6 +150,12 @@ in
     programs.dms-greeter = {
       enable = true;
       compositor.name = lib.mkDefault "mango";
+      # The greeter runs its own mango (as the greeter user, without
+      # ~/.config/mango); this is its config, over the system one.
+      compositor.customConfig = lib.mkIf (config.programs.dms-greeter.compositor.name == "mango") ''
+        cursor_size=24
+        cursor_theme=Adwaita
+      '';
     };
 
     # System mango config, loaded before each user's (mango-system-config.patch):
