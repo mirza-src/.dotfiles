@@ -33,8 +33,7 @@ let
       # close (upstream locks, since the blocked suspend would have).
       patch -d $out/share/quickshell/dms -p1 < ${../../patches/dms-no-lock-on-lid-keep-awake.patch}
       # With displayNameMode "model", mango monitor rules match make/model/serial
-      # instead of the connector, as DMS already does for niri and Hyprland;
-      # its includes also accept `source_optional=` (mango/config.conf).
+      # instead of the connector, as DMS already does for niri and Hyprland.
       patch -d $out/share/quickshell/dms -p1 < ${../../patches/dms-mango-outputs-by-model.patch}
       # The bar's battery widget hides without a battery (desktops), like the
       # rest of DMS's battery UI; upstream shows a plug icon.
