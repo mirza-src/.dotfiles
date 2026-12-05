@@ -286,5 +286,6 @@
       ]
     }
   ],
-  "reduceMotion": false
+  "reduceMotion": false,
+  "displayNameMode": "model"
 }
