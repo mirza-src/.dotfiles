@@ -13,7 +13,7 @@ in
 
   config = mkIf cfg.enable {
     boot.plymouth.enable = true;
-    boot.loader.timeout = 0;
+    boot.loader.timeout = lib.mkDefault 0;
     boot.consoleLogLevel = 0;
     boot.loader.systemd-boot.consoleMode = "2";
     boot.kernelParams = [
