@@ -10,8 +10,9 @@
 #   drive: games in a shared Steam library, and anything else both OSes use.
 #   WinBtrfs mounts one subvolume per filesystem, so one share per filesystem.
 #   - Owned by user and group `shared`, not by a person; every normal user is
-#     in the group and can write everything. At boot, what drifted is put back
-#     (files users created, and Windows', which gets no POSIX ACLs).
+#     in the group and can write everything. What Linux creates there is handed
+#     to `shared` right away (shared-watch); at boot, everything else
+#     that drifted is put back (Windows' writes, which get no POSIX ACLs).
 #   - Windows is set up from the share itself: .windows/setup.cmd, run once as
 #     admin, makes WinBtrfs mount only the shared subvolumes and map every
 #     Windows account (plus SYSTEM and Administrators) to `shared`, turns off
@@ -247,6 +248,23 @@ in
           }";
           Nice = 19;
           IOSchedulingClass = "idle";
+        };
+      };
+
+      # Linux records whoever creates a file (WinBtrfs maps everyone on
+      # Windows); this hands everything created to `shared` as it happens.
+      # One inotify watch per directory on the shares (~1 KB each, only when
+      # used); room for big game libraries (over NixOS's mkDefault 524288).
+      boot.kernel.sysctl."fs.inotify.max_user_watches" = 1048576;
+      systemd.services.shared-watch = {
+        description = "Ownership of files written on the shared volumes";
+        wantedBy = [ "multi-user.target" ];
+        unitConfig.RequiresMountsFor = map (share: share.mountPoint) shares;
+        serviceConfig = {
+          ExecStart = "${lib.getExe pkgs.shared-watch} ${toString id} ${toString id} ${
+            lib.escapeShellArgs (map (share: share.mountPoint) shares)
+          }";
+          Restart = "on-failure";
         };
       };
 
