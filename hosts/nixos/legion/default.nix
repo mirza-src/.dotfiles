@@ -111,7 +111,10 @@
   };
 
   modules.silent-boot.enable = true;
+  # Windows shares this ESP, so systemd-boot lists it on its own.
   boot.loader.systemd-boot.enable = true;
+  # Show the boot menu long enough to pick Windows.
+  boot.loader.timeout = 10;
 
   services.xserver.enable = true;
   modules.desktop.enable = true;
