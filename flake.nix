@@ -376,7 +376,8 @@ rec {
             in
             {
               hostname = host; # MagicDNS
-              # No sshUser/user: both default to whoever runs `deploy`.
+              # No sshUser/user: the `deploy` wrapper (users/mirza) passes whoever runs
+              # it as --ssh-user, which the home profile also activates as.
               interactiveSudo = true; # sudo asks for the password
               remoteBuild = true;
               profilesOrder = [
