@@ -31,6 +31,10 @@ in
     programs.steam = {
       enable = true;
       package = pkgs.steam.override {
+        # Desktop capture through the screencast portal (SteamVR's desktop
+        # view, Remote Play); without it Steam only captures X11 and the
+        # desktop view stays green under a Wayland compositor.
+        extraArgs = "-pipewire";
         extraPkgs =
           pkgs: with pkgs; [
             gamescope
