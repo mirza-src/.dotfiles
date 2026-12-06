@@ -89,6 +89,30 @@
     "3527290".name = "PEAK";
     "1091500".name = "Cyberpunk 2077";
   };
+  # The RTX 4080's DisplayPort audio: its profiles offer one port at a time,
+  # so the PS VR2 (port 2, hw:1,7) never showed up next to the LG UltraFine
+  # (port 1, hw:1,3). Pro Audio has all ports; named, the unused ones hidden.
+  services.pipewire.wireplumber.extraConfig."60-rtx4080-displayport-audio"."monitor.alsa.rules" = [
+    {
+      matches = [ { "device.name" = "alsa_card.pci-0000_01_00.1"; } ];
+      actions.update-props."device.profile" = "pro-audio";
+    }
+    {
+      matches = [ { "node.name" = "alsa_output.pci-0000_01_00.1.pro-output-3"; } ];
+      actions.update-props."node.description" = "LG UltraFine";
+    }
+    {
+      matches = [ { "node.name" = "alsa_output.pci-0000_01_00.1.pro-output-7"; } ];
+      actions.update-props."node.description" = "PS VR2";
+    }
+    {
+      matches = [
+        { "node.name" = "alsa_output.pci-0000_01_00.1.pro-output-8"; }
+        { "node.name" = "alsa_output.pci-0000_01_00.1.pro-output-9"; }
+      ];
+      actions.update-props."node.disabled" = true;
+    }
+  ];
   # PS VR2 on Sony's PC adapter, on the RTX 4080's DisplayPort (modules/nixos/vr).
   modules.vr.enable = true;
   modules.vr.psvr2.enable = true; # drivers: driverkit (default), ignition, monado (psvr2-driver)
