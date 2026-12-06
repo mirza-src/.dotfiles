@@ -254,6 +254,14 @@ in
             # collector (users/mirza/linux.nix)
             "/.local/share/chronicle"
 
+            # Live state each machine keeps for itself: open databases and
+            # files rewritten constantly conflict when both sides run
+            "/.local/share/zed" # Zed's databases and logs (settings are in ~/.config/zed)
+            "/.local/share/opencode" # OpenCode's SQLite database
+            "/.local/share/steam-config-nix"
+            "/.local/state" # per-machine app state (dms, rom, ...)
+            "/.zsh_history"
+
             # Runtimes and binaries apps download for themselves
             "/.local/share/zed/node"
             "/.local/share/GitKrakenCLI/versions"
