@@ -241,6 +241,14 @@ in
             "/.config/mozilla" # newer Firefox keeps its profile here
             "/.config/google-chrome"
 
+            # Discord: its Electron caches (rebuilt on launch)
+            "/.config/discord/Cache"
+            "/.config/discord/Code Cache"
+            "/.config/discord/GPUCache"
+            "/.config/discord/DawnGraphiteCache"
+            "/.config/discord/DawnWebGPUCache"
+            "/.config/discord/discord_asset_cache"
+
             # Claude Code: sessions (projects/), memory, history, plugins
             # and settings.json sync, so `claude --resume` picks up a
             # session from the other machine. Per machine:
