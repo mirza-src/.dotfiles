@@ -170,7 +170,9 @@
       maira.priority = 100;
     };
     guacamole.enable = true;
-    gateway.enable = true;
+    # No gateway: clients only log in to it with NTLM, which needs a second,
+    # plain-text password per user (see gateway.enable). Outside the tailnet,
+    # the browser (guacamole) it is.
   };
 
   modules.silent-boot.enable = true;
