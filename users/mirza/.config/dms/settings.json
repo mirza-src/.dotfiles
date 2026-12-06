@@ -2,7 +2,7 @@
   "dmsWindowsFloatingSeeded": [
     "mango"
   ],
-  "configVersion": 47,
+  "configVersion": 50,
   "lockBeforeSuspend": true,
   "keepAwakeBlocksSleep": true,
   "batteryLowThreshold": 30,
@@ -50,8 +50,16 @@
         "dankChat",
         "aiOverviewControl",
         {
-          "id": "cpuUsage",
-          "minimumWidth": false
+          "id": "sysmon",
+          "popout": "processes",
+          "metrics": [
+            {
+              "device": "cpu",
+              "vals": [
+                "usage"
+              ]
+            }
+          ]
         },
         "rogControl",
         "battery",
