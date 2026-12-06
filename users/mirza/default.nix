@@ -125,7 +125,7 @@
 
     vaults.tinkering = {
       enable = true;
-      target = "Documents/tinkering";
+      target = "src/personal/tinkering/content";
     };
   };
   # Obsidian's config dir has to exist before the vault module writes to it.
