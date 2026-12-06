@@ -28,10 +28,8 @@ in
       enable = true;
       capSysNice = true;
     };
-    # programs.lutris.enable = true;
     programs.steam = {
       enable = true;
-      extraCompatPackages = with pkgs; [ steamtinkerlaunch ];
       package = pkgs.steam.override {
         extraPkgs =
           pkgs: with pkgs; [
@@ -56,9 +54,6 @@ in
     };
 
     # gamescope itself comes from programs.gamescope.
-    environment.systemPackages = with pkgs; [
-      mangohud
-      steamtinkerlaunch
-    ];
+    environment.systemPackages = [ pkgs.mangohud ];
   };
 }
