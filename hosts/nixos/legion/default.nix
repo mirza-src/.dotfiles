@@ -88,6 +88,22 @@
     "728880".name = "Overcooked! 2";
     "3527290".name = "PEAK";
     "1091500".name = "Cyberpunk 2077";
+    # Free VR tests for the PS VR2; no MangoHud in VR.
+    "837380" = {
+      name = "DeoVR";
+      env.MANGOHUD = "0";
+    };
+    "1114420" = {
+      name = "PLAY'A VR Video Player";
+      env.MANGOHUD = "0";
+      # Its installer leaves the 2015 C++ runtime, on which its renderer
+      # (built with a newer one) crashes at start.
+      winetricks = [ "vcrun2022" ];
+    };
+    "868020" = {
+      name = "Aperture Hand Lab";
+      env.MANGOHUD = "0";
+    };
   };
   # The RTX 4080's DisplayPort audio: its profiles offer one port at a time,
   # so the PS VR2 (port 2, hw:1,7) never showed up next to the LG UltraFine
