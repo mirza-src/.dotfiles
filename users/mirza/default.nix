@@ -171,7 +171,7 @@
     bitwarden-desktop
     bitwarden-cli
     lite-xl
-    remmina # RDP into legion's remote desktops (modules/nixos/remote-desktop)
+    thincast-client # RDP client for legion's remote desktops (pkgs/thincast-client.nix)
 
     # Language toolchains (GHC, node, python, JDK, ...) live in per-project
     # devenv shells: `nix flake init -t ~/.dotfiles` for a new project.
