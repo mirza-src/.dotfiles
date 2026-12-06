@@ -59,6 +59,9 @@ lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
     };
     settings = {
       maxOpenDrafts = 10;
+      # Draft PR previews, served by Caddy on legion (hosts/nixos/legion).
+      previewDir = "/var/lib/blog-preview";
+      previewURL = "https://legion.tailc4d4bc.ts.net/blog-preview";
       denylist = [ ];
     };
   };

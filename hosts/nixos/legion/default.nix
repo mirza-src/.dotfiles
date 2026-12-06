@@ -222,6 +222,18 @@
   networking.firewall.trustedInterfaces = [ "incusbr0" ];
   virtualisation.spiceUSBRedirection.enable = true;
 
+  # Previews of the blog's draft PRs, built by chronicle (users/mirza/linux.nix)
+  # and served tailnet-only at https://legion.<tailnet>/blog-preview/.
+  systemd.tmpfiles.rules = [ "d /var/lib/blog-preview 0755 mirza users -" ];
+  modules.reverse-proxy.extraConfig = ''
+    redir /blog-preview /blog-preview/
+    handle_path /blog-preview/* {
+      root * /var/lib/blog-preview
+      try_files {path} {path}.html {path}/index.html
+      file_server
+    }
+  '';
+
   services.openssh = {
     enable = true;
     settings = {
