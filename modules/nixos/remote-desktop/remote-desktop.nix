@@ -116,13 +116,28 @@ let
   # ── Cinnamon over xrdp ───────────────────────────────────────────────
   # VGL_DISPLAY=egl: VirtualGL renders on the GPU through EGL, no second X
   # server. The whole session runs under it, compositor included.
+  # Kept apart from a local session of the same user, which shares the
+  # user's systemd manager, session bus and XDG_RUNTIME_DIR:
+  # - own D-Bus session bus (dbus-run-session): cinnamon-session exports its
+  #   whole environment to the user's systemd manager over the session bus,
+  #   VirtualGL's LD_PRELOAD included, which the next local login (mango as
+  #   a systemd unit) then inherited, breaking EGL apps. Also keeps D-Bus
+  #   activation and hand-offs (file manager, ...) inside this session.
+  # - X11 only, explicitly: the local Wayland socket (wayland-0) is in the
+  #   same XDG_RUNTIME_DIR, and GTK tries Wayland first, connecting to it
+  #   by default even with WAYLAND_DISPLAY unset.
+  # Apps that hand off through their own socket or lock (Firefox per
+  # profile, Zed, ...) still go to a copy already running locally.
   cinnamonSession = pkgs.writeShellScript "xrdp-cinnamon" ''
     export XDG_SESSION_TYPE=x11 XDG_CURRENT_DESKTOP=X-Cinnamon XDG_SESSION_DESKTOP=cinnamon
-    ${
+    unset WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS
+    export GDK_BACKEND=x11 QT_QPA_PLATFORM=xcb SDL_VIDEODRIVER=x11 \
+      ELECTRON_OZONE_PLATFORM_HINT=x11 MOZ_ENABLE_WAYLAND=0
+    exec ${pkgs.dbus}/bin/dbus-run-session -- ${
       if cinnamon.virtualgl then
-        "exec ${pkgs.virtualgl}/bin/vglrun -d egl ${pkgs.cinnamon}/bin/cinnamon-session-cinnamon"
+        "${pkgs.virtualgl}/bin/vglrun -d egl ${pkgs.cinnamon}/bin/cinnamon-session-cinnamon"
       else
-        "exec ${pkgs.cinnamon}/bin/cinnamon-session-cinnamon2d"
+        "${pkgs.cinnamon}/bin/cinnamon-session-cinnamon2d"
     }
   '';
 
