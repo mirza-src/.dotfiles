@@ -142,7 +142,7 @@
       enable = true;
       # /etc/nix/builder_ed25519.pub of each machine that builds here
       keys = [
-        # TODO: zephyrus
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIBfswYCvwpQpDJAmfZr62+/xEEnHtFN2qKfWzmqpA2V nix-builder@zephyrus"
         # TODO: macbook-pro
       ];
     };
