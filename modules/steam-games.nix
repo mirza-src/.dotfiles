@@ -25,10 +25,39 @@
   lib,
   pkgs,
   config,
+  inputs,
   ...
 }:
 let
   cfg = config.modules.games;
+
+  # steam-config-nix's NixOS and Home Manager patchers share one record per
+  # Steam user of the keys they manage, and each removes what the other wrote
+  # (every game's launch options gone after a login). Both run this instead:
+  # it patches with the machine's and the user's settings merged (the user's
+  # entry wins per game), so either one writes the same, complete result.
+  # Each side publishes its own settings: games.nix in nixos/, home-manager/.
+  mergedPatcher = pkgs.writeShellApplication {
+    name = "steam-config-patcher-merged";
+    runtimeInputs = [ pkgs.jq ];
+    text = ''
+      files=()
+      for f in /etc/steam-config-nix/patcher.json "''${XDG_CONFIG_HOME:-$HOME/.config}/steam-config-nix/patcher.json"; do
+        if [ -e "$f" ]; then files+=("$f"); fi
+      done
+      if [ ''${#files[@]} -eq 0 ]; then files=("$1"); fi
+      merged=$(mktemp --suffix=.json)
+      trap 'rm -f "$merged"' EXIT
+      jq -s 'reduce .[] as $c ({};
+          . + ($c | with_entries(select(.value != null and .key != "apps" and .key != "nonSteamApps")))
+          | .apps = ((.apps // {}) + ($c.apps // {}))
+          | .nonSteamApps = ((.nonSteamApps // {}) + ($c.nonSteamApps // {})))' \
+        "''${files[@]}" >"$merged"
+      ${
+        lib.getExe inputs.steam-config-nix.packages.${pkgs.stdenv.hostPlatform.system}.steam-config-patcher
+      } "$merged"
+    '';
+  };
 in
 {
   options.modules.games = {
@@ -135,6 +164,7 @@ in
     programs.steam.config = {
       enable = true;
       defaultCompatTool = cfg.proton;
+      package = mergedPatcher;
     };
   };
 }

@@ -43,6 +43,13 @@ in
     systemd.services."steam-config-patcher@".serviceConfig.ExecCondition =
       "${pkgs.runtimeShell} -c 'test -d \"$HOME/.local/share/Steam\"'";
 
+    # This machine's settings, for the merged patcher (../steam-games.nix).
+    environment.etc."steam-config-nix/patcher.json".source = lib.last (
+      lib.splitString " " (
+        lib.head (lib.toList config.systemd.services."steam-config-patcher@".serviceConfig.ExecStart)
+      )
+    );
+
     # Per user like steam-config-nix's patcher: at boot and on every change of
     # this machine's list; waits while that user's Steam runs.
     systemd.services."steam-library-sync@" = {

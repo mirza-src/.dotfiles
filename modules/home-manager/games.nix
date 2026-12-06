@@ -25,6 +25,13 @@ in
     systemd.user.services.steam-config-patcher.Service.ExecCondition =
       "${pkgs.runtimeShell} -c 'test -d \"$HOME/.local/share/Steam\"'";
 
+    # This user's settings, for the merged patcher (../steam-games.nix).
+    xdg.configFile."steam-config-nix/patcher.json".source = lib.last (
+      lib.splitString " " (
+        lib.head (lib.toList config.systemd.user.services.steam-config-patcher.Service.ExecStart)
+      )
+    );
+
     systemd.user.services.steam-library-sync = {
       Unit = {
         Description = "Steam libraries and game installs";
