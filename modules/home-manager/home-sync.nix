@@ -26,13 +26,6 @@ let
   cfg = config.modules.home-sync;
   devices = filterAttrs (_: id: id != "") cfg.devices;
 
-  # Everything home-manager writes into ~, anchored to the folder root.
-  managedFiles = lib.pipe config.home.file [
-    lib.attrValues
-    (lib.filter (f: f.enable))
-    (map (f: "/" + f.target))
-  ];
-
   # Syncthing can't read .gitignore, but it can #include a pattern file. This
   # asks git for every ignored path in every repo under ~ (nested .gitignore,
   # .git/info/exclude and the global ignore all apply, exactly as in git) and
@@ -43,8 +36,14 @@ let
   # patterns: an unanchored `!` makes Syncthing walk every ignored folder
   # (SteamLibrary too), and a `!` can't reach into an ignored folder anyway.
   # A folder holding an exception is listed child by child instead.
+  #
+  # The same file also lists what home-manager links into ~ (its links point
+  # at per-host store paths), read from the active generation on disk:
+  # taking it from config.home.file would be circular, since the Syncthing
+  # service built from these patterns is itself one of those files.
   gitIgnoredFile = ".local/state/home-sync/gitignored";
   syncthingGui = config.services.syncthing.guiAddress;
+  hmFiles = "${config.xdg.stateHome}/home-manager/gcroots/current-home/home-files";
   anchoredExceptions = map (lib.removePrefix "/") (lib.filter (lib.hasPrefix "/") cfg.alwaysSync);
   globExceptions = lib.filter (p: !lib.hasPrefix "/" p) cfg.alwaysSync;
   gitIgnored = pkgs.writeShellApplication {
@@ -89,6 +88,7 @@ let
         printf '/%s\n' "$e"
       }
 
+      {
       # Find repos (.git is a dir, or a file for worktrees/submodules),
       # skipping trees that are big and never contain repos worth syncing.
       find "$home" \
@@ -108,7 +108,13 @@ let
           while IFS= read -r -d "" p; do
             emit "$rel/''${p%/}"
           done < <(git -C "$repo" ls-files -z --others --ignored --exclude-standard --directory 2>/dev/null)
-        done |
+        done
+
+      # What home-manager links into ~ (files under its home-files tree).
+      if [ -d "${hmFiles}/" ]; then
+        find "${hmFiles}/" -mindepth 1 \( -type l -o -type f \) -printf "/%P\n"
+      fi
+      } |
         # Escape Syncthing's pattern metacharacters; (?d) lets Syncthing delete
         # these when they're all that's left in a folder deleted on the peer.
         sed -e 's/[][\\*?{}]/\\&/g' -e 's/^/(?d)/' |
@@ -199,9 +205,7 @@ in
           };
           ignorePatterns = [
             "#include ${gitIgnoredFile}"
-          ]
-          ++ managedFiles
-          ++ [
+
             # The include itself is per machine
             "/.local/state/home-sync"
 
