@@ -53,8 +53,8 @@ lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
   modules.home-sync = {
     enable = true;
     devices = {
-      legion = "";
-      zephyrus = "";
+      legion = "53K6PDQ-2LS5K3P-F5CRUBU-DDKRQLX-AWSYUPU-GMFNQLP-HDKWTPC-TWWYGA3";
+      zephyrus = "KISVEKP-LYY6NDI-YMM366Y-KA3DMTB-K6MXXBW-VPPOSNX-RQOTLZN-JDIXRAP";
     };
     # Gitignored, but local work, secrets or state wanted on both machines.
     alwaysSync = [
