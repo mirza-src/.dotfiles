@@ -131,12 +131,17 @@ in
               default = "shared";
               description = "Library to install the game in: the shared one (Proton; Steam's own where there is none), or Steam's own.";
             };
+            options.useDefaults = lib.mkOption {
+              type = lib.types.bool;
+              default = true;
+              description = "Apply `modules.games.defaults` (wrappers, env); off for tools like SteamVR.";
+            };
             config = lib.mkIf cfg.enable (
               lib.mkMerge [
-                {
+                (lib.mkIf config.useDefaults {
                   wrappers = lib.mkBefore cfg.defaults.wrappers;
                   env = lib.mapAttrs (_: lib.mkDefault) cfg.defaults.env;
-                }
+                })
                 (lib.mkIf (config.library == "shared") { compatTool = lib.mkDefault cfg.proton; })
               ]
             );
