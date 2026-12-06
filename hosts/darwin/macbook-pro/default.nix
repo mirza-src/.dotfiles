@@ -34,7 +34,10 @@
   modules.tailscale.enable = true;
   modules.tailscale.domain = "tailc4d4bc.ts.net"; # https://macbook-pro.tailc4d4bc.ts.net
   # Remote Login, key-only (keys: users/mirza/authorized_keys), like the
-  # NixOS hosts; deploy-rs reaches the Mac through it.
+  # NixOS hosts; deploy-rs reaches the Mac through it. Its home-manager copies
+  # apps, which macOS only allows over SSH with Full Disk Access (not
+  # settable from Nix): System Settings > General > Sharing > Remote Login
+  # (i) > "Allow full disk access for remote users".
   services.openssh = {
     enable = true;
     extraConfig = ''
