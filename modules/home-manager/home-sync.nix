@@ -240,6 +240,7 @@ in
             "/.mozilla"
             "/.config/mozilla" # newer Firefox keeps its profile here
             "/.config/google-chrome"
+            "/.config/Bitwarden" # vault cache rewritten while open; it syncs through its own server
 
             # Discord: its Electron caches (rebuilt on launch)
             "/.config/discord/Cache"
