@@ -1,11 +1,13 @@
 --- a/Modules/DBar/Widgets/Battery.qml
 +++ b/Modules/DBar/Widgets/Battery.qml
-@@ -158,7 +158,7 @@
- 
-     signal toggleBatteryPopup
- 
--    visible: true
-+    visible: BatteryService.batteryAvailable
- 
-     content: Component {
-         Item {
+@@ -45,7 +45,9 @@
+     readonly property string batterySeparator: SettingsData.widgetOption("battery", widgetData, "batterySeparator")
+     readonly property var batteryDevices: SettingsData.widgetOption("battery", widgetData, "batteryDevices")
+     readonly property var entries: BatteryService.barDeviceEntries(batteryDevices)
+-    readonly property var renderEntries: entries.filter(item => item.kind === "system" || item.entry.icon || item.entry.percent)
++    // No battery (desktops): drop the system entry instead of showing a plug
++    // icon, like the rest of DMS's battery UI; peripheral batteries stay.
++    readonly property var renderEntries: entries.filter(item => item.kind === "system" ? BatteryService.batteryAvailable : item.entry.icon || item.entry.percent)
+     readonly property bool shouldHide: renderEntries.length === 0
+     readonly property bool percentInMeter: batteryStyle === "solid" && batteryDirection === "horizontal" && !isVerticalOrientation
+     // A solid meter running across the bar shrinks to fit; upright in a horizontal bar it matches the icon height.
