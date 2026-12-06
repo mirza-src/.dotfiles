@@ -89,6 +89,9 @@
     "3527290".name = "PEAK";
     "1091500".name = "Cyberpunk 2077";
   };
+  # PS VR2 on Sony's PC adapter, on the RTX 4080's DisplayPort (modules/nixos/vr).
+  modules.vr.enable = true;
+  modules.vr.psvr2.enable = true; # drivers: driverkit (default), ignition, monado (psvr2-driver)
   modules.tailscale.enable = true;
   modules.tailscale.domain = "tailc4d4bc.ts.net"; # https://legion.tailc4d4bc.ts.net
   # Serves its store to the other machines and builds for them
