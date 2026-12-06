@@ -17,6 +17,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -154,8 +155,19 @@ func walk(path string, fixing bool) {
 	})
 }
 
-// skip leaves the Windows setup files root's (shared-setup).
+// steamOwn are Steam's own Linux-only working folders in a library: the
+// runtime's container scratch space, Proton prefixes, shader caches and
+// download staging. Steam and pressure-vessel change modes and timestamps
+// there, which only a file's owner may do, so they stay whoever's Steam made
+// them (Windows doesn't use them).
+var steamOwn = regexp.MustCompile(`/steamapps/(compatdata|shadercache|downloading|temp)(/|$)|/steamapps/common/SteamLinuxRuntime[^/]*/var(/|$)`)
+
+// skip leaves the Windows setup files root's (shared-setup), and Steam's own
+// folders to Steam.
 func skip(path string) bool {
+	if steamOwn.MatchString(path) {
+		return true
+	}
 	for _, root := range roots {
 		if path == root+"/.windows" || strings.HasPrefix(path, root+"/.windows/") {
 			return true
@@ -171,28 +183,32 @@ func fix(path string) {
 	}
 	kind := st.Mode & syscall.S_IFMT
 	mode := st.Mode & 0o7777
+	// Group access first, then the owner: never a moment where the file is
+	// `shared`'s without the group being able to use it.
+	if kind != syscall.S_IFLNK { // a symlink's own mode means nothing
+		want := mode | 0o060
+		if mode&0o100 != 0 {
+			want |= 0o010
+		}
+		if kind == syscall.S_IFDIR {
+			want |= 0o2070
+		}
+		if want != mode {
+			if err := syscall.Chmod(path, want); err != nil {
+				fmt.Fprintln(os.Stderr, path+":", err)
+				return
+			}
+			mode = want
+		}
+	}
 	if int(st.Uid) != uid || int(st.Gid) != gid {
 		if err := syscall.Lchown(path, uid, gid); err != nil {
 			fmt.Fprintln(os.Stderr, path+":", err)
 			return
 		}
-		if kind != syscall.S_IFDIR {
-			mode &^= 0o6000 // chown clears setuid/setgid on files
-		}
-	}
-	if kind == syscall.S_IFLNK {
-		return // a symlink's own mode means nothing
-	}
-	want := mode | 0o060
-	if mode&0o100 != 0 {
-		want |= 0o010
-	}
-	if kind == syscall.S_IFDIR {
-		want |= 0o2070
-	}
-	if want != mode {
-		if err := syscall.Chmod(path, want); err != nil {
-			fmt.Fprintln(os.Stderr, path+":", err)
+		// chown clears setuid/setgid on files; group rwx stays.
+		if kind == syscall.S_IFREG && mode&0o6000 != 0 {
+			syscall.Chmod(path, mode&^0o4000)
 		}
 	}
 }

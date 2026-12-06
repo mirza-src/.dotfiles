@@ -97,15 +97,20 @@ let
         install -D -m 0644 ${setupPs1} "$root/.windows/setup.ps1"
         install -D -m 0644 ${setupCmd} "$root/.windows/setup.cmd"
 
-        # Everything else: only what drifted, so it stays fast on a big share.
-        skip=(-path "$root/.windows" -prune -o)
-        find "$root" "''${skip[@]}" \( ! -user ${owner} -o ! -group ${owner} \) \
-          -exec chown -h ${owner}:${owner} {} +
+        # Everything else: only what drifted, so it stays fast on a big share;
+        # group access before the owner (as shared-watch). Steam's own
+        # Linux-only folders stay whoever's Steam made them: Steam and its
+        # runtime change modes and times there, which only the owner may.
+        skip=(\( -path "$root/.windows" -o -path "*/steamapps/compatdata" -o -path "*/steamapps/shadercache" \
+          -o -path "*/steamapps/downloading" -o -path "*/steamapps/temp" \
+          -o -path "*/steamapps/common/SteamLinuxRuntime*/var" \) -prune -o)
         find "$root" "''${skip[@]}" -type d ! -perm -2070 \
           -exec chmod g+rwxs {} + \
           -exec setfacl -m default:group:${owner}:rwx,group:${owner}:rwx {} +
         find "$root" "''${skip[@]}" -type f \( ! -perm -g+rw -o \( -perm -u+x ! -perm -g+x \) \) \
           -exec chmod g+rwX {} +
+        find "$root" "''${skip[@]}" \( ! -user ${owner} -o ! -group ${owner} \) \
+          -exec chown -h ${owner}:${owner} {} +
       done
     '';
   };
