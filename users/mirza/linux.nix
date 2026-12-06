@@ -49,10 +49,9 @@ lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
   };
 
   # ~ synced between the two NixOS machines (modules/home-manager/home-sync.nix).
-  # TODO: enable once the disks are swapped and fill in `syncthing device-id`
-  # from each machine.
+  # Device IDs: `syncthing device-id` on each machine.
   modules.home-sync = {
-    enable = false;
+    enable = true;
     devices = {
       legion = "";
       zephyrus = "";
