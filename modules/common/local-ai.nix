@@ -133,6 +133,9 @@ let
           # No -ngl/--n-cpu-moe: llama.cpp's --fit (on by default) puts as
           # many layers and MoE experts on the GPU as the free VRAM allows
           # and the rest in RAM, so it adapts to what else is using the GPU.
+          # Its default 1 GiB margin starves GPU apps started after the
+          # model loads (Zed renders a black window), so keep 3 GiB free.
+          "--fit-target 3072"
         ]
         # Image input.
         ++ lib.optional (m.mmproj != null) "--mmproj ${fileIn m m.mmproj}"
