@@ -24,10 +24,11 @@
 #              the tailnet by Tailscale account alone (`tailscaleLogin`);
 #              see pkgs/remote-desktop-login.
 #   gateway    Native RDP clients from anywhere through an RD Gateway
-#              (rdpgw), public through Funnel: gateway <host>.<tailnet>:8443,
-#              logins are the Linux passwords. Plain RDP can't go through
-#              Funnel (it routes by TLS SNI, RDP starts unencrypted); RDP
-#              inside the gateway's HTTPS can.
+#              (rdpgw), public through Funnel: gateway <host>.<tailnet>:8443.
+#              Plain RDP can't go through Funnel (it routes by TLS SNI, RDP
+#              starts unencrypted); RDP inside the gateway's HTTPS can.
+#              Logins: see gateway.enable; in practice it needs gateway.ntlm
+#              and plain-text passwords, as clients don't do basic auth.
 #
 # Funnel needs the "funnel" node attribute in the tailnet policy
 # (admin console > Access controls) for this machine.
@@ -372,14 +373,21 @@ in
     gateway = {
       enable = mkEnableOption ''
         an RD Gateway (rdpgw) for native RDP clients, public through Tailscale
-        Funnel. Gateway logins are the Linux passwords (PAM, listed users
-        only). The built-in Windows client (mstsc) can't do that (basic
-        auth); it needs `ntlm`
+        Funnel. Its own logins are the Linux passwords (PAM, listed users
+        only), but that is HTTP basic auth, which hardly any client speaks:
+        FreeRDP and everything built on it (Remmina, Thincast) only do
+        NTLM/Kerberos or tokens for a gateway, and mstsc only NTLM/Kerberos.
+        In practice the gateway is only usable with `ntlm`, and its separate,
+        plain-text passwords
       '';
       ntlm = mkEnableOption ''
-        NTLM gateway logins too, for mstsc: rdpgw-auth reads plain-text
+        NTLM gateway logins too, which the usual clients need (FreeRDP,
+        Remmina, Thincast, mstsc): rdpgw-auth reads plain-text
         "Users: [{Username, Password}]" from ${secretsDir}/rdpgw-ntlm.yaml
-        (root-only, written by hand)
+        (root-only, written by hand). NTLM can't check Linux password hashes,
+        so these are separate passwords kept in clear; better not the Linux
+        ones. Clients then log in twice (gateway, then desktop) unless both
+        are the same
       '';
       port = mkOption {
         type = types.port;
