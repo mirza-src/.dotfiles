@@ -82,6 +82,14 @@ stdenv.mkDerivation (finalAttrs: {
     hash = "sha256-UyWO/YRE38aq2i+jMv3EKaG/b1B7w+FJ0khwrjVAnKA=";
   };
 
+  patches = [
+    # The desktop window shows the left, right or both eyes, a crop of what is
+    # straight ahead for people watching (three zooms), the flat video itself,
+    # or nothing: Video settings > Desktop window (saved), or --mirror= for one
+    # run.
+    ../../patches/videoframevr-desktop-window.patch
+  ];
+
   nativeBuildInputs = [
     cmake
     pkg-config
