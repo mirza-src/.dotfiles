@@ -19,7 +19,7 @@ in
   config = mkIf cfg.enable {
     services.lact.enable = true;
     environment.systemPackages = with pkgs; [
-      nvtopPackages.full
+      nvtop
     ];
     hardware.graphics = {
       enable = true;

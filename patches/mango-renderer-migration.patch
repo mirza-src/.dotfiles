@@ -1,17 +1,17 @@
 diff --git a/docs/bindings/keys.md b/docs/bindings/keys.md
-index 4d60d0a2..2afa0976 100644
+index aa18754..e77495c 100644
 --- a/docs/bindings/keys.md
 +++ b/docs/bindings/keys.md
-@@ -201,6 +201,7 @@ It is formed by tag numbers `1`–`9`, optionally combined with `|`.
- | `enteroverview` | - | Enter overview mode. |
- | `leaveoverview` | - | Leave overview mode. |
+@@ -208,6 +208,7 @@ It is formed by tag numbers `1`–`9`, optionally combined with `|`.
+ | `enterworkspaceoverview` | `[all\|occupied\|scroll_all\|scroll_occupied]` | Enter the draggable workspace overview with the selected scope and layout. |
+ | `leaveworkspaceoverview` | - | Leave the draggable workspace overview. |
  | `togglejump` | - | Toggle overview with jump mode. |
 +| `setrendergpu` | `card\|renderD\|/dev/dri/path\|recreate` | Make another GPU the rendering GPU, or rebuild the renderer (`recreate`). See [monitors](/docs/configuration/monitors#switching-the-rendering-gpu-at-runtime). |
  | `create_virtual_output` | - | Create a headless monitor (for VNC/Sunshine). |
  | `destroy_all_virtual_output` | - | Destroy all virtual monitors. |
  | `toggleoverlay` | - | Toggle overlay state for the focused window. |
 diff --git a/docs/configuration/monitors.md b/docs/configuration/monitors.md
-index a6f4dec7..83c72466 100644
+index 4bca2e5..3b90073 100644
 --- a/docs/configuration/monitors.md
 +++ b/docs/configuration/monitors.md
 @@ -157,6 +157,24 @@ all of them — if anything is on, everything goes off — rather than flipping
@@ -40,7 +40,7 @@ index a6f4dec7..83c72466 100644
  
  `hdr:1` alone declares BT.2020 primaries and the PQ transfer function, but leaves
 diff --git a/include/mango/common/server.h b/include/mango/common/server.h
-index 8d298e37..d0419fdc 100644
+index 58245b5..3dd2ae2 100644
 --- a/include/mango/common/server.h
 +++ b/include/mango/common/server.h
 @@ -53,6 +53,10 @@ struct MangoServer {
@@ -54,7 +54,7 @@ index 8d298e37..d0419fdc 100644
  
  	/* wlroots globals */
  	struct wlr_xdg_shell *xdg_shell;
-@@ -213,6 +217,13 @@ struct MangoServer {
+@@ -205,6 +209,13 @@ struct MangoServer {
  	struct wl_listener cursor_motion_absolute_listener;
  	struct wl_listener gpu_reset_listener;
  	struct wl_event_source *recreate_renderer_source;
@@ -69,10 +69,10 @@ index 8d298e37..d0419fdc 100644
  	struct wl_listener new_idle_inhibitor_listener;
  	struct wl_listener new_input_device_listener;
 diff --git a/include/mango/common/types.h b/include/mango/common/types.h
-index f03f9326..d4e387d2 100644
+index 47cc51e..7bcfd0d 100644
 --- a/include/mango/common/types.h
 +++ b/include/mango/common/types.h
-@@ -94,6 +94,8 @@ struct wlr_pointer_gestures_v1;
+@@ -109,6 +109,8 @@ struct wlr_pointer_gestures_v1;
  struct wlr_pointer_swipe_end_event;
  struct wlr_relative_pointer_manager_v1;
  struct wlr_renderer;
@@ -82,10 +82,10 @@ index f03f9326..d4e387d2 100644
  struct wlr_scene_blur;
  struct wlr_scene_buffer;
 diff --git a/include/mango/config/parse.h b/include/mango/config/parse.h
-index 465ad2a1..1da1ac6a 100644
+index 76f2e96..c5cd4c6 100644
 --- a/include/mango/config/parse.h
 +++ b/include/mango/config/parse.h
-@@ -688,6 +688,7 @@ bool parse_config(void);
+@@ -758,6 +758,7 @@ bool parse_config(void);
  void reset_blur_params(void);
  
  void reapply_monitor_rules(void);
@@ -94,11 +94,11 @@ index 465ad2a1..1da1ac6a 100644
  void set_xcursor_env();
  
 diff --git a/include/mango/dispatch/bind.h b/include/mango/dispatch/bind.h
-index 46a4114e..7d319f15 100644
+index 9366193..7436840 100644
 --- a/include/mango/dispatch/bind.h
 +++ b/include/mango/dispatch/bind.h
-@@ -43,6 +43,7 @@ int32_t enter_overview(const Arg *arg);
- int32_t leave_overview(const Arg *arg);
+@@ -47,6 +47,7 @@ int32_t enter_workspace_overview(const Arg *arg);
+ int32_t leave_workspace_overview(const Arg *arg);
  int32_t switcher(const Arg *arg);
  int32_t toggle_hdr(const Arg *arg);
 +int32_t set_render_gpu(const Arg *arg);
@@ -106,10 +106,10 @@ index 46a4114e..7d319f15 100644
  int32_t set_proportion(const Arg *arg);
  int32_t switch_proportion_preset(const Arg *arg);
 diff --git a/include/mango/manage/client.h b/include/mango/manage/client.h
-index 81d66dfb..14952486 100644
+index 96f5cd5..e93c37d 100644
 --- a/include/mango/manage/client.h
 +++ b/include/mango/manage/client.h
-@@ -482,6 +482,7 @@ void mango_surface_frame_done(struct wlr_surface *surface, int sx, int sy,
+@@ -495,6 +495,7 @@ void mango_surface_frame_done(struct wlr_surface *surface, int sx, int sy,
  // disabled nodes (wlr_scene.c scene_node_for_each_scene_buffer), so no surface
  // gets fed and ordinary windows would stall without frame callbacks.
  void client_send_frame_done(Client *c, const struct timespec *now);
@@ -118,10 +118,10 @@ index 81d66dfb..14952486 100644
  
  /* Returns the monitor of the current XWayland client (falls back to the
 diff --git a/include/mango/manage/monitor.h b/include/mango/manage/monitor.h
-index 31826906..cfff42a4 100644
+index f9e1c20..36b12cf 100644
 --- a/include/mango/manage/monitor.h
 +++ b/include/mango/manage/monitor.h
-@@ -87,6 +87,12 @@ struct Monitor {
+@@ -96,6 +96,12 @@ struct Monitor {
  	bool vrr_enable_failed;
  	bool hdr_enable;
  	bool prefer_disable;
@@ -135,10 +135,10 @@ index 31826906..cfff42a4 100644
  	// Mastering display metadata, in cd/m². 0 = unset, see output_enable_hdr().
  	float hdr_min_lum;
 diff --git a/src/config/binding_parse.c b/src/config/binding_parse.c
-index ed3c9bea..6c4153b0 100644
+index 06732c4..ba9f443 100644
 --- a/src/config/binding_parse.c
 +++ b/src/config/binding_parse.c
-@@ -549,6 +549,10 @@ FuncType parse_func_name(char *func_name, Arg *arg, char *arg_value,
+@@ -552,6 +552,10 @@ FuncType parse_func_name(char *func_name, Arg *arg, char *arg_value,
  		(*arg).i = parse_circle_direction(arg_value);
  	} else if (strcmp(func_name, "toggleglobal") == 0) {
  		func = toggle_global;
@@ -150,10 +150,10 @@ index ed3c9bea..6c4153b0 100644
  		/* togglehdr[,on|off|toggle][,<monitor name>|all] */
  		func = toggle_hdr;
 diff --git a/src/config/reapply.c b/src/config/reapply.c
-index 19c0d95e..2cccff5e 100644
+index 0ee4428..fca32a2 100644
 --- a/src/config/reapply.c
 +++ b/src/config/reapply.c
-@@ -214,77 +214,81 @@ void reset_blur_params(void) {
+@@ -234,77 +234,81 @@ void reset_blur_params(void) {
  	}
  }
  
@@ -296,7 +296,7 @@ index 19c0d95e..2cccff5e 100644
  }
  
 diff --git a/src/main.c b/src/main.c
-index 8c785737..6796810c 100644
+index 66f1361..ce2da92 100644
 --- a/src/main.c
 +++ b/src/main.c
 @@ -247,6 +247,15 @@ void cleanup(void) {
@@ -315,7 +315,7 @@ index 8c785737..6796810c 100644
  #ifdef XWAYLAND
  	wlr_xwayland_destroy(server.xwayland);
  	server.xwayland = NULL;
-@@ -472,6 +481,12 @@ void setup(void) {
+@@ -469,6 +478,12 @@ void setup(void) {
  	parse_config();
  	if (server.cli_debug_log) {
  		config.log_level = WLR_DEBUG;
@@ -326,9 +326,9 @@ index 8c785737..6796810c 100644
 +		else if (lvl && strcmp(lvl, "debug") == 0)
 +			config.log_level = WLR_DEBUG;
  	}
- 	init_baked_points();
  
-@@ -599,16 +614,23 @@ void setup(void) {
+ 	set_env_without_display();
+@@ -595,16 +610,23 @@ void setup(void) {
  
  	if (wlr_renderer_get_texture_formats(server.renderer,
  										 WLR_BUFFER_CAP_DMABUF)) {
@@ -357,11 +357,11 @@ index 8c785737..6796810c 100644
  	/* Create a default allocator */
  	if (!(server.allocator =
 diff --git a/src/manage/client.c b/src/manage/client.c
-index bb157060..766f653f 100644
+index 1a54f2c..b707a43 100644
 --- a/src/manage/client.c
 +++ b/src/manage/client.c
-@@ -2316,6 +2316,21 @@ static void client_negotiate_initial_size(Client *c, Monitor *rule_mon,
- 	c->tags = saved_tags;
+@@ -2331,6 +2331,21 @@ static void client_insert_tiling_order(Client *c) {
+ 		wl_list_insert(server.clients.prev, &c->link);
  }
  
 +/* Mirror @c's surface into its own scene, the source for ext image capture. */
@@ -382,7 +382,7 @@ index bb157060..766f653f 100644
  void handle_client_map(struct wl_listener *listener, void *data) {
  	/* Called when the surface is mapped, or ready to display on-screen. */
  	Client *c = wl_container_of(listener, c, map);
-@@ -2370,19 +2385,11 @@ void handle_client_map(struct wl_listener *listener, void *data) {
+@@ -2385,19 +2400,11 @@ void handle_client_map(struct wl_listener *listener, void *data) {
  		.title = wayland_string_set(&title, client_get_title(c)),
  	};
  
@@ -403,7 +403,7 @@ index bb157060..766f653f 100644
  	/* Handle unmanaged clients first so we can return prior create borders
  	 */
  	if (client_init_unmanaged(c))
-@@ -4703,6 +4710,30 @@ void client_send_frame_done(Client *c, const struct timespec *now) {
+@@ -4803,6 +4810,30 @@ void client_send_frame_done(Client *c, const struct timespec *now) {
  	wlr_surface_for_each_surface(s, mango_surface_frame_done, (void *)now);
  }
  
@@ -435,7 +435,7 @@ index bb157060..766f653f 100644
  	if (!c || !c->mon || c->iskilling || !client_surface(c)->mapped ||
  		c->scene->node.enabled)
 diff --git a/src/manage/monitor.c b/src/manage/monitor.c
-index a4ea0c64..dcdbed6d 100644
+index e9861cf..fcab8ad 100644
 --- a/src/manage/monitor.c
 +++ b/src/manage/monitor.c
 @@ -5,6 +5,7 @@
@@ -454,9 +454,9 @@ index a4ea0c64..dcdbed6d 100644
  #include "mango/ipc/ipc.h"
  #include "mango/layout/arrange.h"
  #include "mango/layout/dwindle.h"
-@@ -23,25 +25,39 @@
- #include "mango/manage/misc.h"
+@@ -26,25 +28,39 @@
  #include "mango/manage/xwayland_primary.h"
+ #include "mango/workspace_overview/workspace_overview.h"
  #include <fcntl.h>
 +#include <limits.h>
  #include <scenefx/render/fx_renderer/fx_renderer.h>
@@ -491,18 +491,18 @@ index a4ea0c64..dcdbed6d 100644
  #include <wlr/types/wlr_switch.h>
 +#include <wlr/types/wlr_xdg_shell.h>
 +#include <xf86drm.h>
+ #include <ctype.h>
  
  bool is_special_active(const Monitor *m) {
- 	return m && !m->isoverview && (m->tagset[m->seltags] & TAG0_MASK);
-@@ -670,6 +686,7 @@ void handle_new_output(struct wl_listener *listener, void *data) {
+@@ -723,6 +739,7 @@ void handle_new_output(struct wl_listener *listener, void *data) {
  	m = wlr_output->data = ecalloc(1, sizeof(*m));
  	wlr_output_state_init(&m->pending);
  	m->frame_serial = 1;
 +	m->created_ms = get_now_in_ms();
+ 	m->last_resize_frame = 0;
+ 	m->resize_ignore_skip_frame = false;
  
- 	m->iscleanuping = false;
- 	m->skip_frame_timeout =
-@@ -813,7 +830,13 @@ void handle_new_output(struct wl_listener *listener, void *data) {
+@@ -872,7 +889,13 @@ void handle_new_output(struct wl_listener *listener, void *data) {
  
  	wlr_scene_output_build_state(m->scene_output, &state, &opts);
  
@@ -517,7 +517,7 @@ index a4ea0c64..dcdbed6d 100644
  
  	wlr_output_state_finish(&state);
  	wlr_output_state_finish(&pending);
-@@ -977,6 +1000,22 @@ void monitor_close(Monitor *m) {
+@@ -1055,6 +1078,22 @@ void monitor_close(Monitor *m) {
  	 * move closed monitor's clients to the focused one */
  	Client *c = NULL;
  	int32_t nmons = wl_list_length(&server.monitors);
@@ -540,7 +540,7 @@ index a4ea0c64..dcdbed6d 100644
  
  	if (server.gesture_drive_mon == m) {
  		server.gesture_drive_active = false;
-@@ -1024,6 +1063,12 @@ void monitor_close(Monitor *m) {
+@@ -1102,6 +1141,12 @@ void monitor_close(Monitor *m) {
  		}
  	}
  	if (server.selected_monitor) {
@@ -553,7 +553,7 @@ index a4ea0c64..dcdbed6d 100644
  		client_focus(client_focus_top(server.selected_monitor), 1);
  		printstatus(IPC_WATCH_ARRANGGE);
  	}
-@@ -1114,8 +1159,12 @@ void handle_output_layout_change(struct wl_listener *listener, void *data) {
+@@ -1192,8 +1237,12 @@ void handle_output_layout_change(struct wl_listener *listener, void *data) {
  	}
  	/* Insert outputs that need to */
  	wl_list_for_each(m, &server.monitors, link) {
@@ -568,7 +568,7 @@ index a4ea0c64..dcdbed6d 100644
  			wlr_output_layout_add_auto(server.output_layout, m->wlr_output);
  	}
  
-@@ -1483,44 +1532,431 @@ void check_vrr_enable(Client *c) {
+@@ -1570,44 +1619,431 @@ void check_vrr_enable(Client *c) {
   * Output / Monitor: output creation/destruction, mode/adaptive sync/ICC,
   * output manager protocol, rendering, and frame-skip control.
   */

@@ -35,8 +35,9 @@ let
       # With displayNameMode "model", mango monitor rules match make/model/serial
       # instead of the connector, as DMS already does for niri and Hyprland.
       patch -d $out/share/quickshell/dms -p1 < ${../../patches/dms-mango-outputs-by-model.patch}
-      # The bar's battery widget hides without a battery (desktops), like the
-      # rest of DMS's battery UI; upstream shows a plug icon.
+      # The bar's battery widget drops the system battery without one
+      # (desktops), like the rest of DMS's battery UI; upstream shows a plug
+      # icon. Peripheral batteries still show.
       patch -d $out/share/quickshell/dms -p1 < ${../../patches/dms-battery-widget-needs-battery.patch}
       # Host defaults in /etc/xdg/dms, deep-merged under the user's settings
       # (modules.desktop.dms).
