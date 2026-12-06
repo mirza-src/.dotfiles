@@ -143,7 +143,7 @@
       # /etc/nix/builder_ed25519.pub of each machine that builds here
       keys = [
         "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIBfswYCvwpQpDJAmfZr62+/xEEnHtFN2qKfWzmqpA2V nix-builder@zephyrus"
-        # TODO: macbook-pro
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILX7028s3freLeAOGq9yeCBjK5vTwN+shRl+wzosdZoj nix-builder@macbook-pro"
       ];
     };
   };
