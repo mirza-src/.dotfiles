@@ -524,7 +524,16 @@ in
 
     # ── Guacamole behind the login page ────────────────────────────────
     (mkIf cfg.guacamole.enable {
-      services.guacamole-server.enable = true;
+      services.guacamole-server = {
+        enable = true;
+        # guacd set up FreeRDP's GDI in PreConnect; since FreeRDP 3.31 the
+        # cache it needs only exists later, so every browser session crashed.
+        # Upstream's fix (GUACAMOLE-2328, after nixpkgs' 2026-08-16 snapshot);
+        # drop once nixpkgs has it.
+        package = pkgs.guacamole-server.overrideAttrs (old: {
+          patches = (old.patches or [ ]) ++ [ ../../../patches/guacamole-server-gdi-post-connect.patch ];
+        });
+      };
       services.guacamole-client = {
         enable = true;
         settings = {
