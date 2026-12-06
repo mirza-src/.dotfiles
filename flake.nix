@@ -321,6 +321,9 @@ rec {
       #   deploy .#macbook-pro.home    just home-manager on the Mac
       #   deploy .                     every machine
       #   deploy .#legion --boot       (or --test, --dry-activate) NixOS only
+      #   deploy .#zephyrus.system --interactive-sudo true
+      #                                first deploy, before sudo takes the agent key
+      #                                (just .system: the flag would run home as root)
       # It connects over SSH as whoever runs it (this machine too: its own
       # MagicDNS name), sudoes for the system, and activates that user's home
       # (homeConfigurations.<user>) in whichever specialisation it's in now.
@@ -379,9 +382,7 @@ rec {
               # No sshUser/user: the `deploy` wrapper (users/mirza) passes whoever runs
               # it as --ssh-user, which the home profile also activates as.
               # NixOS sudo accepts the forwarded agent key (nixos/defaults.nix).
-              # nix-darwin has no such PAM module, so the Mac still asks.
               sshOpts = [ "-A" ];
-              interactiveSudo = kind == "darwin";
               remoteBuild = true;
               profilesOrder = [
                 "system"
@@ -391,6 +392,10 @@ rec {
                 system = {
                   user = "root";
                   path = (activate system).${kind} cfg;
+                  # nix-darwin has no such PAM module, so the Mac still asks.
+                  # Only here: deploy-rs puts sudo in front of every profile
+                  # with interactiveSudo, so home would activate as root.
+                  interactiveSudo = kind == "darwin";
                 };
                 home.path = homes system;
               };
