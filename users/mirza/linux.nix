@@ -65,7 +65,6 @@ lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
       "*.tfstate.backup"
       "*.tfvars"
       # flatcar/scripts keeps its agent plans out of git (.git/info/exclude)
-      "/src/giantswarm/flatcar/scripts/.scratch"
       "/src/giantswarm/flatcar/scripts/docs/agents"
       "/src/giantswarm/flatcar/scripts/GLOSSARY.md"
     ];
