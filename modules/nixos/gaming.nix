@@ -19,6 +19,15 @@ in
 
   options.modules.gaming = {
     enable = mkEnableOption "gaming optimizations and tools";
+
+    steamProfile = lib.mkOption {
+      type = lib.types.lines;
+      default = "";
+      description = ''
+        Shell lines run in Steam's environment at its start (the package's
+        extraProfile), e.g. exports every game inherits.
+      '';
+    };
   };
 
   config = mkIf cfg.enable {
@@ -35,6 +44,7 @@ in
         # view, Remote Play); without it Steam only captures X11 and the
         # desktop view stays green under a Wayland compositor.
         extraArgs = "-pipewire";
+        extraProfile = cfg.steamProfile;
         extraPkgs =
           pkgs: with pkgs; [
             gamescope
