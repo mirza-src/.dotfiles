@@ -1,8 +1,8 @@
 diff --git a/docs/configuration/miscellaneous.md b/docs/configuration/miscellaneous.md
-index ff16cb7..5d9b4fe 100644
+index 7ffcc19..f446568 100644
 --- a/docs/configuration/miscellaneous.md
 +++ b/docs/configuration/miscellaneous.md
-@@ -39,6 +39,7 @@ description: Advanced settings for XWayland, focus behavior, and system integrat
+@@ -38,6 +38,7 @@ description: Advanced settings for XWayland, focus behavior, and system integrat
  | `exchange_cross_monitor` | `0` | Allow the `exchange_client` and `move_client` dispatchers to reach across monitor boundaries. With `exchange_client` the two windows swap monitors; with `move_client` the window moves onto the monitor holding the neighbor (or lying in the move direction when there is none) and is inserted in front of or behind that neighbor instead of swapping with it. While disabled, both dispatchers keep the windows on the current monitor. |
  | `focus_cross_tag` | `0` | Allow directional focus to cross into other tags. |
  | `view_current_to_back` | `0` | Toggling the current tag switches back to the previously viewed tag. |
@@ -11,7 +11,7 @@ index ff16cb7..5d9b4fe 100644
  | `special_tag_cross_monitor` | `0` | Migrate windows on other monitors' special tags to the monitor where the special tag is activated, copying their special-tag layout. Floating windows are rescaled and centered for the target monitor. |
  | `single_scratchpad` | `1` | Only allow one scratchpad (named or standard) to be visible at a time. |
 diff --git a/include/mango/config/parse.h b/include/mango/config/parse.h
-index 59085a8..96cd2e4 100644
+index 648d4d1..76f2e96 100644
 --- a/include/mango/config/parse.h
 +++ b/include/mango/config/parse.h
 @@ -407,6 +407,7 @@ typedef struct {
@@ -23,10 +23,10 @@ index 59085a8..96cd2e4 100644
  	int32_t no_radius_when_single;
  	int32_t monocle_no_border;
 diff --git a/include/mango/manage/monitor.h b/include/mango/manage/monitor.h
-index 0267962..94ca65f 100644
+index 0431ac0..f9e1c20 100644
 --- a/include/mango/manage/monitor.h
 +++ b/include/mango/manage/monitor.h
-@@ -126,6 +126,8 @@ bool is_special_active(const Monitor *m);
+@@ -130,6 +130,8 @@ bool is_special_active(const Monitor *m);
  uint32_t get_mon_curtag(const Monitor *m);
  bool special_has_clients(const Monitor *m);
  uint32_t get_monitor_active_tagset(const Monitor *m);
@@ -36,7 +36,7 @@ index 0267962..94ca65f 100644
  Monitor *monitor_from_cycle(int32_t dir);
  bool is_scroller_layout(Monitor *m);
 diff --git a/src/config/option_defs.c b/src/config/option_defs.c
-index 6c24bee..3c6e87d 100644
+index e493b46..c582c44 100644
 --- a/src/config/option_defs.c
 +++ b/src/config/option_defs.c
 @@ -312,6 +312,8 @@ bool parse_option(Config *config, char *key, char *value, int line_number) {
@@ -48,7 +48,7 @@ index 6c24bee..3c6e87d 100644
  	} else if (strcmp(key, "blur") == 0) {
  		config->blur = atoi(value);
  	} else if (strcmp(key, "blur_layer") == 0) {
-@@ -2610,6 +2612,7 @@ void set_value_default() {
+@@ -2614,6 +2616,7 @@ void set_value_default() {
  	config.axis_scroll_factor = 1.0;
  	config.trackpad_scroll_factor = 1.0;
  	config.view_current_to_back = 0;
@@ -56,7 +56,7 @@ index 6c24bee..3c6e87d 100644
  	config.single_scratchpad = 1;
  	config.xwayland_persistence = 1;
  	config.xwayland_ignore_scale = 0;
-@@ -3007,6 +3010,7 @@ void override_config(void) {
+@@ -3011,6 +3014,7 @@ void override_config(void) {
  		CLAMP_INT(config.special_tag_cross_monitor, 0, 1);
  	config.focus_cross_tag = CLAMP_INT(config.focus_cross_tag, 0, 1);
  	config.view_current_to_back = CLAMP_INT(config.view_current_to_back, 0, 1);
@@ -65,10 +65,10 @@ index 6c24bee..3c6e87d 100644
  	config.float_full_to_top = CLAMP_INT(config.float_full_to_top, 0, 1);
  	config.snap_distance = CLAMP_INT(config.snap_distance, 0, 99999);
 diff --git a/src/dispatch/bind.c b/src/dispatch/bind.c
-index fd6ea9d..9bacd37 100644
+index f95a412..3037dad 100644
 --- a/src/dispatch/bind.c
 +++ b/src/dispatch/bind.c
-@@ -39,11 +39,58 @@
+@@ -40,11 +40,58 @@
  #include <wlr/types/wlr_seat.h>
  #include <wordexp.h>
  
@@ -127,7 +127,7 @@ index fd6ea9d..9bacd37 100644
  	if (config.view_current_to_back &&
  		server.selected_monitor->pertag->curtag &&
  		(target & TAGMASK) ==
-@@ -490,8 +537,26 @@ int32_t toggle_trackpad_enable(const Arg *arg) {
+@@ -491,8 +538,26 @@ int32_t toggle_trackpad_enable(const Arg *arg) {
  	return 0;
  }
  
@@ -143,8 +143,8 @@ index fd6ea9d..9bacd37 100644
 +	c = tc ? tc : client_focus_top(server.selected_monitor);
 +	if (!c) {
 +		server.selected_monitor->sel = NULL;
-+		wlr_seat_pointer_notify_clear_focus(server.seat);
-+		wlr_seat_keyboard_notify_clear_focus(server.seat);
++		mango_seat_pointer_notify_clear_focus(server.seat);
++		mango_seat_keyboard_notify_clear_focus(server.seat);
 +		client_focus(NULL, 0);
 +	} else
 +		client_focus(c, 1);
@@ -155,7 +155,7 @@ index fd6ea9d..9bacd37 100644
  	Monitor *m = NULL;
  	Monitor *tm = NULL;
  
-@@ -516,19 +581,7 @@ int32_t focus_monitor(const Arg *arg) {
+@@ -517,19 +582,7 @@ int32_t focus_monitor(const Arg *arg) {
  	if (!tm || !tm->wlr_output->enabled || tm == server.selected_monitor)
  		return 0;
  
@@ -166,8 +166,8 @@ index fd6ea9d..9bacd37 100644
 -	c = arg->tc ? arg->tc : client_focus_top(server.selected_monitor);
 -	if (!c) {
 -		server.selected_monitor->sel = NULL;
--		wlr_seat_pointer_notify_clear_focus(server.seat);
--		wlr_seat_keyboard_notify_clear_focus(server.seat);
+-		mango_seat_pointer_notify_clear_focus(server.seat);
+-		mango_seat_keyboard_notify_clear_focus(server.seat);
 -		client_focus(NULL, 0);
 -	} else
 -		client_focus(c, 1);
@@ -176,7 +176,7 @@ index fd6ea9d..9bacd37 100644
  	return 0;
  }
  
-@@ -1510,6 +1563,12 @@ int32_t tag(const Arg *arg) {
+@@ -1511,6 +1564,12 @@ int32_t tag(const Arg *arg) {
  	if (!server.selected_monitor)
  		return 0;
  	Client *target_client = arg->tc ? arg->tc : server.selected_monitor->sel;
@@ -189,7 +189,7 @@ index fd6ea9d..9bacd37 100644
  	tag_client(arg, target_client);
  	return 0;
  }
-@@ -1545,29 +1604,7 @@ int32_t tag_monitor(const Arg *arg) {
+@@ -1546,29 +1605,7 @@ int32_t tag_monitor(const Arg *arg) {
  		return 0;
  
  	uint32_t newtags = arg->ui ? arg->ui : arg->i2 ? c->tags : 0;
@@ -221,7 +221,7 @@ index fd6ea9d..9bacd37 100644
  }
  
 diff --git a/src/manage/monitor.c b/src/manage/monitor.c
-index 97360f5..2716e10 100644
+index e90f11b..93622fb 100644
 --- a/src/manage/monitor.c
 +++ b/src/manage/monitor.c
 @@ -86,6 +86,46 @@ uint32_t get_monitor_active_tagset(const Monitor *m) {
@@ -271,7 +271,7 @@ index 97360f5..2716e10 100644
  Monitor *monitor_from_direction(enum wlr_direction dir) {
  	struct wlr_output *next;
  	if (!wlr_output_layout_get(server.output_layout,
-@@ -856,8 +896,13 @@ void handle_new_output(struct wl_listener *listener, void *data) {
+@@ -858,8 +898,13 @@ void handle_new_output(struct wl_listener *listener, void *data) {
  		memset(server.chvt_backup_monitor_name, 0,
  			   sizeof(server.chvt_backup_monitor_name));
  	} else {
