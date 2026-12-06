@@ -249,6 +249,10 @@ in
             "/.config/discord/DawnWebGPUCache"
             "/.config/discord/discord_asset_cache"
 
+            # Runtimes and binaries apps download for themselves
+            "/.local/share/zed/node"
+            "/.local/share/GitKrakenCLI/versions"
+
             # Claude Code: sessions (projects/), memory, history, plugins
             # and settings.json sync, so `claude --resume` picks up a
             # session from the other machine. Per machine:
@@ -277,6 +281,7 @@ in
             "(?d).direnv"
             "(?d).devenv"
             "(?d)node_modules"
+            "(?d).venv" # Python virtualenvs hold this machine's absolute paths
             "/.local/share/go/pkg" # module cache (GOPATH, users/mirza/default.nix)
           ]
           ++ cfg.extraIgnores;
