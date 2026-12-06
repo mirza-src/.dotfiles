@@ -175,7 +175,10 @@ let
         security = "any";
         ignore-cert = "true";
         resize-method = "display-update";
-        enable-audio-input = "true";
+        # No enable-audio-input: FreeRDP only loads plugins from its own
+        # install path, so guacd's (guacai, guac-common-svc) never load, and
+        # a missing guacai fails the connection. Also no sound, drives or
+        # printing in the browser.
       };
     }
   );
