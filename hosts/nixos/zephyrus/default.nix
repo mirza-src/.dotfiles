@@ -104,6 +104,12 @@
   modules.gpu.dynamic-mux.enable = true;
   modules.onepassword.enable = true;
   modules.gaming.enable = true;
+  # PS VR2 on Sony's PC adapter (modules/nixos/vr). Untested here: which GPU
+  # drives the USB-C DisplayPort output (iGPU or dGPU, and whether that
+  # depends on the MUX mode) isn't known; SteamVR leases the headset from
+  # whichever GPU it hangs off.
+  modules.vr.enable = true;
+  modules.vr.psvr2.enable = true; # drivers: driverkit (default), ignition, monado (psvr2-driver)
   modules.power.enable = true;
   modules.tailscale.enable = true;
   modules.tailscale.domain = "tailc4d4bc.ts.net"; # https://zephyrus.tailc4d4bc.ts.net
