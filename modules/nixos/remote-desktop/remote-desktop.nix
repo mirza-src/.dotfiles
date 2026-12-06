@@ -477,7 +477,7 @@ in
 
       services.xrdp = {
         enable = true;
-        port = cinnamon.port;
+        inherit (cinnamon) port;
         defaultWindowManager = "${cinnamonSession}";
         sslCert = "${tlsDir}/cert.pem";
         sslKey = "${tlsDir}/key.pem";
