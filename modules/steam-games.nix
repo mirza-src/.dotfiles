@@ -6,6 +6,8 @@
 # - Per-game settings come from steam-config-nix (`programs.steam.config.apps`,
 #   compat tool, launch options, wrappers, env, args, non-Steam apps), applied
 #   while Steam is closed.
+# - Every declared game gets a launcher entry that starts it through Steam,
+#   with its own Steam icon.
 # - Each game gets a `library`: "shared" (the default: the machine's library
 #   shared with Windows, or Steam's own where there is none) or "local"
 #   (Steam's own, Linux only: games that can't share data with Windows, e.g.
@@ -170,6 +172,9 @@ in
       enable = true;
       defaultCompatTool = cfg.proton;
       package = mergedPatcher;
+      # A launcher entry for every declared game, with its own Steam icon
+      # (once Steam has it in its library cache).
+      desktopEntries.enable = true;
     };
   };
 }
