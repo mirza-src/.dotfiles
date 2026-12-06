@@ -384,6 +384,10 @@ rec {
               # NixOS sudo accepts the forwarded agent key (nixos/defaults.nix).
               sshOpts = [ "-A" ];
               remoteBuild = true;
+              # On macOS the activation never sees the confirmation (it waits
+              # for /tmp/<canary> to go, FSEvents reports /private/tmp/...), so
+              # it times out and rolls back a confirmed deploy.
+              magicRollback = kind != "darwin";
               profilesOrder = [
                 "system"
                 "home"
