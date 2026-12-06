@@ -57,6 +57,14 @@ in
     # 3. sudo systemctl restart nix-daemon
     systemd.services.nix-daemon.serviceConfig.EnvironmentFile = "-/etc/nix/github-private.env";
 
+    # sudo also accepts a key from the SSH agent forwarded by the caller, if
+    # it is one of the user's authorized keys (common/defaults.nix). This
+    # lets `deploy` (flake.nix, ssh -A) switch the system without a password.
+    # Locally too: any shell with SSH_AUTH_SOCK on that agent (the Bitwarden
+    # one by default) gets sudo through it, whenever the agent hands out the key.
+    security.pam.sshAgentAuth.enable = true;
+    security.pam.services.sudo.sshAgentAuth = true;
+
     programs.nix-ld.enable = true;
     programs.nix-ld.libraries = with pkgs; [
       libGL

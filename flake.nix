@@ -378,7 +378,10 @@ rec {
               hostname = host; # MagicDNS
               # No sshUser/user: the `deploy` wrapper (users/mirza) passes whoever runs
               # it as --ssh-user, which the home profile also activates as.
-              interactiveSudo = true; # sudo asks for the password
+              # NixOS sudo accepts the forwarded agent key (nixos/defaults.nix).
+              # nix-darwin has no such PAM module, so the Mac still asks.
+              sshOpts = [ "-A" ];
+              interactiveSudo = kind == "darwin";
               remoteBuild = true;
               profilesOrder = [
                 "system"
