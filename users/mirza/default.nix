@@ -5,12 +5,14 @@
   config,
   lib,
   pkgs,
+  inputs,
   ...
 }:
 {
   imports = [
     ./linux.nix
     ./darwin.nix
+    inputs.chronicle.homeManagerModules.default
   ];
 
   # Home Manager release of the first activation; don't bump without reading
@@ -37,6 +39,10 @@
   # `profile claude local|cloud`, opencode, Matt Pocock's skills
   # (modules/home-manager/local-ai).
   modules.local-ai-client.enable = true;
+  # chronicle CLI, MCP server and skill in every agent; the collector itself
+  # runs on legion only (linux.nix). Answer its questions with `chronicle
+  # nudges` or by asking any agent.
+  programs.chronicle.enable = true;
   programs.zsh.enable = true;
   programs.git = {
     enable = true;
@@ -165,6 +171,7 @@
     bitwarden-desktop
     bitwarden-cli
     lite-xl
+    remmina # RDP into legion's remote desktops (modules/nixos/remote-desktop)
 
     # Language toolchains (GHC, node, python, JDK, ...) live in per-project
     # devenv shells: `nix flake init -t ~/.dotfiles` for a new project.

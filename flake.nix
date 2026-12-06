@@ -88,6 +88,12 @@ rec {
       flake = false;
     };
 
+    # chronicle: turns AI-assisted tinkering into blog drafts (users/mirza).
+    chronicle = {
+      url = "github:mirza-src/chronicle";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
     # ComfyUI-GGUF: loads GGUF image/video models in ComfyUI (macOS can't
     # run the fp8 ones; modules/common/local-ai.nix).
     comfyui-gguf = {

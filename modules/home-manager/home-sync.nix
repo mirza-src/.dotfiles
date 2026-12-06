@@ -249,6 +249,10 @@ in
             "/.config/discord/DawnWebGPUCache"
             "/.config/discord/discord_asset_cache"
 
+            # chronicle's session archive: stays on the machine running the
+            # collector (users/mirza/linux.nix)
+            "/.local/share/chronicle"
+
             # Runtimes and binaries apps download for themselves
             "/.local/share/zed/node"
             "/.local/share/GitKrakenCLI/versions"

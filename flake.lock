@@ -27,6 +27,26 @@
         "type": "github"
       }
     },
+    "chronicle": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1796576178,
+        "narHash": "sha256-DI2IrH9a2AjjZMXMxFx5sJK7FlNNocCl2ueg7PoKAv0=",
+        "owner": "mirza-src",
+        "repo": "chronicle",
+        "rev": "151f5efd439bc535e826ed27fbdb3f9e9df4b234",
+        "type": "github"
+      },
+      "original": {
+        "owner": "mirza-src",
+        "repo": "chronicle",
+        "type": "github"
+      }
+    },
     "comfyui-gguf": {
       "flake": false,
       "locked": {
@@ -826,6 +846,7 @@
     "root": {
       "inputs": {
         "cachyos-kernel": "cachyos-kernel",
+        "chronicle": "chronicle",
         "comfyui-gguf": "comfyui-gguf",
         "dank-greeter": "dank-greeter",
         "dank-material-shell": "dank-material-shell",

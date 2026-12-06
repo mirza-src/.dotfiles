@@ -50,6 +50,19 @@ lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
 
   # ~ synced between the two NixOS machines (modules/home-manager/home-sync.nix).
   # Device IDs: `syncthing device-id` on each machine.
+  # chronicle's collector owns the session archive and effort notes; it
+  # runs on legion only. Settings: chronicle's internal/config/config.go.
+  programs.chronicle = {
+    collector = {
+      enable = true;
+      host = "legion";
+    };
+    settings = {
+      maxOpenDrafts = 10;
+      denylist = [ ];
+    };
+  };
+
   modules.home-sync = {
     enable = true;
     devices = {
