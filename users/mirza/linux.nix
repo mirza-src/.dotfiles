@@ -64,4 +64,9 @@ lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
       denylist = [ ];
     };
   };
+
+  # agentsync's background daemon runs on legion only (home-sync already
+  # carries ~/.claude and ~/.gemini to the other machines).
+  programs.agentsync.daemon.enable = true;
+  systemd.user.services.agentsync.Unit.ConditionHost = "legion";
 }

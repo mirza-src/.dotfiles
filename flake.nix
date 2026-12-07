@@ -94,6 +94,13 @@ rec {
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
+    # agentsync: bidirectional sync for Claude Code, Antigravity, and OpenCode
+    # sessions, skills, and memories (users/mirza).
+    agentsync = {
+      url = "github:mirza-src/agentsync";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
     # ComfyUI-GGUF: loads GGUF image/video models in ComfyUI (macOS can't
     # run the fp8 ones; modules/common/local-ai.nix).
     comfyui-gguf = {

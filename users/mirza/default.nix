@@ -13,6 +13,7 @@
     ./linux.nix
     ./darwin.nix
     inputs.chronicle.homeManagerModules.default
+    inputs.agentsync.homeManagerModules.default
   ];
 
   # Home Manager release of the first activation; don't bump without reading
@@ -53,6 +54,17 @@
   # runs on legion only (linux.nix). Answer its questions with `chronicle
   # nudges` or by asking any agent.
   programs.chronicle.enable = true;
+
+  programs.antigravity-cli.enable = true;
+
+  # agentsync CLI and shell completions on every machine; the background
+  # daemon runs on legion only (linux.nix). Hooks stay off because native
+  # sync + the legion daemon handle everything (and stop hooks on other
+  # machines would sync without legion's config/state).
+  programs.agentsync = {
+    enable = true;
+    hooks.enable = false;
+  };
 
   # Folders synced between the machines over the tailnet
   # (modules/home-manager/home-sync.nix); the rest of ~ stays per machine.

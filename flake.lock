@@ -1,5 +1,25 @@
 {
   "nodes": {
+    "agentsync": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1796688488,
+        "narHash": "sha256-P0gsV8VZCATH2jk7K/ZgcF2/xONk9BZe+9HR3tp/WlU=",
+        "owner": "mirza-src",
+        "repo": "agentsync",
+        "rev": "641e28b83b2fda53b7c4775241d00814c2e4310a",
+        "type": "github"
+      },
+      "original": {
+        "owner": "mirza-src",
+        "repo": "agentsync",
+        "type": "github"
+      }
+    },
     "cachyos-kernel": {
       "inputs": {
         "flake-compat": [
@@ -845,6 +865,7 @@
     },
     "root": {
       "inputs": {
+        "agentsync": "agentsync",
         "cachyos-kernel": "cachyos-kernel",
         "chronicle": "chronicle",
         "comfyui-gguf": "comfyui-gguf",
