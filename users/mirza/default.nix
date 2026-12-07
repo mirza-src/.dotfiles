@@ -122,6 +122,7 @@
     enable = true;
     signing.signByDefault = true;
     signing.format = "ssh";
+    ignores = [ "**/.claude/settings.local.json" ];
     settings = {
       gpg.ssh.defaultKeyCommand = "ssh-add -L";
       user.name = "Mirza Esaaf Shuja";
