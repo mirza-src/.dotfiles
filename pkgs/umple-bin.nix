@@ -13,12 +13,12 @@
 stdenv.mkDerivation (finalAttrs: {
   pname = "umple-bin";
   # Version of the release jar: <tag version>.<build>.<commit>
-  version = "1.35.0.7523.c616a4dce";
+  version = "1.38.0.8918.bda708970";
 
   src = fetchurl {
     name = "umple.jar";
     url = "https://github.com/umple/umple/releases/download/v${lib.versions.pad 3 finalAttrs.version}/umple-${finalAttrs.version}.jar";
-    sha256 = "sha256:1cqbz2hf09mkvgl7s953l28hzv089c7xkp7rxcc68f9jfixn6fs9";
+    sha256 = "sha256:sha256-ZKTIe/g8ipd/foRRGkAGc1kNm2SLTghWfhqG8PlEWY4=";
   };
 
   dontUnpack = true;
