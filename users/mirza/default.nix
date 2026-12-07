@@ -43,6 +43,80 @@
   # runs on legion only (linux.nix). Answer its questions with `chronicle
   # nudges` or by asking any agent.
   programs.chronicle.enable = true;
+
+  # Folders synced between the machines over the tailnet
+  # (modules/home-manager/home-sync.nix); the rest of ~ stays per machine.
+  # Sync another folder: add it here (hostPaths/hosts for per-host paths).
+  # One-off copy of anything under ~: `home-sync push PATH [-t HOST]`.
+  modules.home-sync = {
+    enable = true;
+    # `syncthing device-id` on each machine.
+    devices = {
+      legion = "53K6PDQ-2LS5K3P-F5CRUBU-DDKRQLX-AWSYUPU-GMFNQLP-HDKWTPC-TWWYGA3";
+      zephyrus = "KISVEKP-LYY6NDI-YMM366Y-KA3DMTB-K6MXXBW-VPPOSNX-RQOTLZN-JDIXRAP";
+      macbook-pro = "66XACGN-E62CAJN-QU5I76G-ZDBCPMU-OUHKYBL-XQ5ZYOX-O6CGOYW-2KL2OQX";
+    };
+    folders = {
+      src.path = "src";
+      dotfiles.path = ".dotfiles"; # uncommitted work follows you
+      documents.path = "Documents";
+
+      # Sessions (projects/), memory, history, plugins and settings sync, so
+      # `claude --resume` picks up a session from the other machine.
+      claude = {
+        path = ".claude";
+        ignores = [
+          "/.credentials.json" # OAuth tokens rotate: log in on each machine
+          "/backups" # of ~/.claude.json, which is rewritten by every instance
+          "/profile.json" # profile-switch link into this host's store
+          "/sessions" # live session PIDs
+          "/session-env"
+          "/shell-snapshots"
+          "/ide"
+          "/daemon*"
+          "/jobs"
+          "/cache"
+          "/paste-cache"
+          "/telemetry"
+          "/policy-limits*" # fetched and signed per machine
+          "/remote-settings*"
+          "/.last-cleanup"
+        ];
+      };
+
+      # Antigravity's conversations, brain and settings; its live database
+      # and daemon state stay per machine.
+      antigravity = {
+        path = ".gemini";
+        ignores = [
+          "/antigravity-cli/conversation_summaries.db*"
+          "/antigravity-cli/jetski_state.pbtxt"
+          "/antigravity-cli/installation_id"
+          "/antigravity-cli/daemon"
+          "/antigravity-cli/presence"
+          "/antigravity-cli/persistent_terminals"
+          "/antigravity-cli/cache"
+          "/antigravity-cli/bin"
+          "/antigravity-cli/builtin"
+          "/antigravity-cli/log"
+          "/antigravity-cli/crashes"
+          "/antigravity-cli/cli.log"
+        ];
+      };
+    };
+    # Gitignored, but local work, secrets or state wanted on every machine.
+    alwaysSync = [
+      ".claude/settings.local.json"
+      ".env"
+      ".env.*"
+      "*.tfstate"
+      "*.tfstate.backup"
+      "*.tfvars"
+      # flatcar/scripts keeps its agent plans out of git (.git/info/exclude)
+      "/src/giantswarm/flatcar/scripts/docs/agents"
+      "/src/giantswarm/flatcar/scripts/GLOSSARY.md"
+    ];
+  };
   programs.zsh.enable = true;
   programs.git = {
     enable = true;

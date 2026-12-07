@@ -1,13 +1,20 @@
-# Keeps ~ in sync between machines with Syncthing, peer to peer over the
-# tailnet only: no global discovery, no relays, no usage reporting. Peers are
-# dialled by MagicDNS name; the NixOS side opens the port on tailscale0 only
-# (modules/nixos/tailscale.nix).
+# Syncs a chosen set of folders under ~ between machines with Syncthing,
+# peer to peer over the tailnet only: no global discovery, no relays, no
+# usage reporting. Peers are dialled by MagicDNS name; the NixOS side opens
+# the port on tailscale0 only (modules/nixos/tailscale.nix).
 #
-# Left out: everything git ignores in any repo under ~ (see gitIgnored below),
-# whatever home-manager manages (its symlinks point at per-host store paths),
-# caches, games and models (PC only; Steam copies games over the LAN), and
-# apps whose live databases break when synced while open on the other machine
-# (browsers: use their own sync).
+# Only the folders listed in `folders` sync, each as its own Syncthing
+# folder; everything else in ~ stays on its machine. A folder can sit at a
+# different path on some hosts, or stay off a host. The Linux hosts share one
+# home-manager build, so which host this is gets decided at runtime (by
+# hostname) by `home-sync apply`, which writes each folder's ignores and
+# configures Syncthing through its REST API.
+#
+# Inside a folder, everything git ignores (in any repo in it) and whatever
+# home-manager links there (store paths differ per host) stays out.
+#
+# `home-sync push PATH... [-t HOST]` copies something once to the other
+# machines (rsync over SSH), for anything outside the synced folders.
 {
   lib,
   config,
@@ -25,45 +32,119 @@ let
     ;
   cfg = config.modules.home-sync;
   devices = filterAttrs (_: id: id != "") cfg.devices;
+  hostNames = lib.attrNames cfg.devices;
+  folders = filterAttrs (_: f: f.enable) cfg.folders;
 
-  # Syncthing can't read .gitignore, but it can #include a pattern file. This
-  # asks git for every ignored path in every repo under ~ (nested .gitignore,
-  # .git/info/exclude and the global ignore all apply, exactly as in git) and
-  # writes them there as anchored patterns. Ignored folders come back as one
-  # entry, so huge build trees cost one line.
-  #
-  # alwaysSync exceptions are applied here rather than as Syncthing `!`
-  # patterns: an unanchored `!` makes Syncthing walk every ignored folder
-  # (SteamLibrary too), and a `!` can't reach into an ignored folder anyway.
-  # A folder holding an exception is listed child by child instead.
-  #
-  # The same file also lists what home-manager links into ~ (its links point
-  # at per-host store paths), read from the active generation on disk:
-  # taking it from config.home.file would be circular, since the Syncthing
-  # service built from these patterns is itself one of those files.
-  gitIgnoredFile = ".local/state/home-sync/gitignored";
+  # A folder's path on HOST (null: not there), and the hosts it syncs with.
+  pathOn = host: f: f.hostPaths.${host} or f.path;
+  isOn = host: f: (f.hosts == null || lib.elem host f.hosts) && pathOn host f != null;
+  peers = f: lib.filter (h: devices ? ${h} && isOn h f) hostNames;
+
+  # Per folder, next to Syncthing's own marker (never synced): the patterns
+  # git and home-manager contribute, rewritten every run.
+  includeFile = ".stfolder/home-sync-ignored";
+
+  # Build outputs anywhere in a repo folder. Normally gitignored too, but
+  # these also cover the minutes before the next git scan (a path that
+  # synced and became ignored later stays on the peer).
+  buildIgnores = [
+    "(?d)result"
+    "(?d)result-*"
+    "(?d).direnv"
+    "(?d).devenv"
+    "(?d)node_modules"
+    "(?d).venv" # Python virtualenvs hold this machine's absolute paths
+  ];
+
+  # What each host syncs, by hostname: [{ id, label, path, devices, ... }].
+  plan = pkgs.writeText "home-sync.json" (
+    builtins.toJSON (
+      lib.genAttrs hostNames (
+        host:
+        lib.mapAttrsToList (id: f: {
+          inherit id;
+          inherit (f) label gitIgnored;
+          path = pathOn host f;
+          devices = map (h: devices.${h}) (peers f);
+          ignores = [
+            "#include ${includeFile}"
+          ]
+          ++ lib.optionals f.gitIgnored buildIgnores
+          ++ f.ignores;
+        }) (filterAttrs (_: isOn host) folders)
+      )
+    )
+  );
+
   syncthingGui = config.services.syncthing.guiAddress;
   hmFiles = "${config.xdg.stateHome}/home-manager/gcroots/current-home/home-files";
   anchoredExceptions = map (lib.removePrefix "/") (lib.filter (lib.hasPrefix "/") cfg.alwaysSync);
   globExceptions = lib.filter (p: !lib.hasPrefix "/" p) cfg.alwaysSync;
-  gitIgnored = pkgs.writeShellApplication {
-    name = "home-sync-gitignored";
+  # rsync on the receiving end: from Nix, wherever the host keeps it.
+  remoteRsync = ''PATH="$HOME/.nix-profile/bin:/etc/profiles/per-user/$USER/bin:/run/current-system/sw/bin:$PATH" rsync'';
+
+  home-sync = pkgs.writeShellApplication {
+    name = "home-sync";
+    # jq programs keep their $variables in single quotes.
+    excludeShellChecks = [ "SC2016" ];
     runtimeInputs = with pkgs; [
       git
       findutils
       coreutils
       gnused
       curl
+      jq
       libxml2
+      rsync
     ];
     text = ''
       shopt -s nullglob dotglob
       home=$HOME
-      out="$home/${gitIgnoredFile}"
-      mkdir -p "$(dirname "$out")"
-      tmp=$(mktemp "$out.XXXXXX")
-      trap 'rm -f "$tmp"' EXIT
+      plan=${plan}
+      hosts=(${lib.escapeShellArgs hostNames})
+      host=''${HOME_SYNC_HOST:-$(uname -n)}
+      host=''${host%%.*}
+      host=''${host,,}
 
+      usage() {
+        cat <<'EOF'
+      Usage: home-sync push [-t HOST]... PATH...
+             Copy PATHs (under ~) once to the same place under ~ on HOST
+             (default: every other machine), over SSH.
+             home-sync apply
+             Write the synced folders' ignores and configure Syncthing
+             (run by a timer every 5 minutes).
+      EOF
+      }
+
+      die() {
+        echo "home-sync: $*" >&2
+        exit 1
+      }
+
+      # write_if_changed FILE < content: replace FILE, return 1 if unchanged.
+      # The temporary file goes in the folder's .stfolder, which never syncs.
+      write_if_changed() {
+        local out=$1 tmp
+        tmp=$(mktemp "$stdir/tmp.XXXXXX")
+        cat >"$tmp"
+        if cmp -s "$tmp" "$out"; then
+          rm -f "$tmp"
+          return 1
+        fi
+        mv "$tmp" "$out"
+      }
+
+      # Syncthing can't read .gitignore, so ask git for every ignored path in
+      # every repo in the folder (nested .gitignore, .git/info/exclude and the
+      # global ignore all apply, exactly as in git) and list them as anchored
+      # patterns. Ignored folders come back as one entry, so huge build trees
+      # cost one line.
+      #
+      # alwaysSync exceptions are applied here rather than as Syncthing `!`
+      # patterns: an unanchored `!` makes Syncthing walk every ignored folder,
+      # and a `!` can't reach into an ignored folder anyway. A folder holding
+      # an exception is listed child by child instead.
       anchored=(${lib.escapeShellArgs anchoredExceptions})
       specs=(${lib.escapeShellArgs (map (g: ":(glob)**/${g}") globExceptions)})
       # Exceptions inside these stay ignored (an exclude-only pathspec would
@@ -72,8 +153,9 @@ let
         specs+=(':(exclude,glob)**/node_modules/**' ':(exclude,glob)**/.direnv/**' ':(exclude,glob)**/.devenv/**')
       fi
 
-      # emit PATH (relative to ~, ignored by git): print it, unless it is or
-      # holds something in keep, then recurse into its children.
+      # emit PATH (relative to ~, ignored by git): print it relative to the
+      # folder root, unless it is or holds something in keep, then recurse
+      # into its children.
       emit() {
         local e=$1 k c
         for k in "''${keep[@]}"; do
@@ -85,60 +167,177 @@ let
             return 0
           fi
         done
-        printf '/%s\n' "$e"
+        printf '/%s\n' "''${e#"$root"/}"
       }
 
-      {
-      # Find repos (.git is a dir, or a file for worktrees/submodules),
-      # skipping trees that are big and never contain repos worth syncing.
-      find "$home" \
-        \( -path "$home/SteamLibrary" -o -path "$home/Games" -o -path "$home/.cache" \
-           -o -path "$home/.local/share/Steam" -o -path "$home/.local/share/containers" \
-           -o -path "$home/.local/share/docker" -o -name node_modules -o -name .direnv \
-           -o -name .devenv \) -prune \
-        -o -name .git -prune -printf '%h\0' 2>/dev/null |
-        while IFS= read -r -d "" repo; do
-          rel=''${repo#"$home"/}
-          keep=("''${anchored[@]}")
-          if ((''${#specs[@]})); then
-            while IFS= read -r -d "" f; do
-              [[ $f == */ ]] || keep+=("$rel/$f")
-            done < <(git -C "$repo" ls-files -z --others --ignored --exclude-standard -- "''${specs[@]}" 2>/dev/null)
+      # Patterns for the folder at ~/$root.
+      ignored() {
+        if [[ $git == true ]]; then
+          # Repos: .git is a dir, or a file for worktrees/submodules.
+          find "$home/$root" \
+            \( -name node_modules -o -name .direnv -o -name .devenv -o -name .stfolder -o -name .stversions \) -prune \
+            -o -name .git -prune -printf '%h\0' 2>/dev/null |
+            while IFS= read -r -d "" repo; do
+              rel=''${repo#"$home"/}
+              keep=("''${anchored[@]}")
+              if ((''${#specs[@]})); then
+                while IFS= read -r -d "" f; do
+                  [[ $f == */ ]] || keep+=("$rel/$f")
+                done < <(git -C "$repo" ls-files -z --others --ignored --exclude-standard -- "''${specs[@]}" 2>/dev/null)
+              fi
+              while IFS= read -r -d "" p; do
+                emit "$rel/''${p%/}"
+              done < <(git -C "$repo" ls-files -z --others --ignored --exclude-standard --directory 2>/dev/null)
+            done || true
+        fi
+        # What home-manager links into the folder.
+        if [ -d "${hmFiles}/$root" ]; then
+          find "${hmFiles}/$root/" -mindepth 1 \( -type l -o -type f \) -printf "/%P\n" || true
+        fi
+      }
+
+      api() {
+        local method=$1 path=$2
+        shift 2
+        curl -fsS -m 10 -X "$method" -H "X-API-Key: $apikey" "http://${syncthingGui}/rest/$path" "$@"
+      }
+
+      apply() {
+        jq -e --arg h "$host" 'has($h)' "$plan" >/dev/null ||
+          die "host '$host' is not in modules.home-sync.devices"
+        local -A changed=()
+        local f id
+        mapfile -t mine < <(jq -c --arg h "$host" '.[$h][]' "$plan")
+
+        # Ignores first, so Syncthing's first scan of a new folder already
+        # skips what stays per machine.
+        for f in "''${mine[@]}"; do
+          id=$(jq -r .id <<<"$f")
+          root=$(jq -r .path <<<"$f")
+          git=$(jq -r .gitIgnored <<<"$f")
+          stdir=$home/$root/.stfolder
+          mkdir -p "$stdir"
+          if ignored | sed -e 's/[][\\*?{}]/\\&/g' -e 's/^/(?d)/' | LC_ALL=C sort -u |
+            write_if_changed "$home/$root/${includeFile}"; then
+            changed[$id]=1
           fi
-          while IFS= read -r -d "" p; do
-            emit "$rel/''${p%/}"
-          done < <(git -C "$repo" ls-files -z --others --ignored --exclude-standard --directory 2>/dev/null)
+          if jq -r '.ignores[]' <<<"$f" | write_if_changed "$home/$root/.stignore"; then
+            changed[$id]=1
+          fi
         done
 
-      # What home-manager links into ~ (files under its home-files tree).
-      if [ -d "${hmFiles}/" ]; then
-        find "${hmFiles}/" -mindepth 1 \( -type l -o -type f \) -printf "/%P\n"
-      fi
-      } |
-        # Escape Syncthing's pattern metacharacters; (?d) lets Syncthing delete
-        # these when they're all that's left in a folder deleted on the peer.
-        sed -e 's/[][\\*?{}]/\\&/g' -e 's/^/(?d)/' |
-        LC_ALL=C sort -u >"$tmp"
+        local d
+        apikey=
+        for d in "''${XDG_STATE_HOME:-$home/.local/state}/syncthing" "''${XDG_CONFIG_HOME:-$home/.config}/syncthing" \
+          "$home/Library/Application Support/Syncthing"; do
+          if [ -e "$d/config.xml" ]; then
+            apikey=$(xmllint --xpath 'string(configuration/gui/apikey)' "$d/config.xml")
+            break
+          fi
+        done
+        [ -n "$apikey" ] || die "no Syncthing config yet"
+        for _ in {1..30}; do
+          api GET system/ping >/dev/null 2>&1 && break
+          sleep 2
+        done
+        local me current want have need
+        me=$(api GET system/status | jq -r .myID)
+        current=$(api GET config/folders)
 
-      cmp -s "$tmp" "$out" && exit 0
-      mv "$tmp" "$out"
-      trap - EXIT
+        # Folders no longer synced here (files stay on disk).
+        jq -r --argjson mine "$(jq -c --arg h "$host" '[.[$h][].id]' "$plan")" \
+          '.[].id | select(. as $i | $mine | index($i) | not)' <<<"$current" |
+          while IFS= read -r id; do
+            echo "home-sync: removing folder $id"
+            api DELETE "config/folders/$id" >/dev/null
+          done
 
-      # Changed: ask Syncthing to rescan now so it rereads the include
-      # (best effort: it does so on its next scan anyway).
-      for d in "''${XDG_STATE_HOME:-$home/.local/state}/syncthing" "''${XDG_CONFIG_HOME:-$home/.config}/syncthing"; do
-        [ -e "$d/config.xml" ] || continue
-        key=$(xmllint --xpath 'string(configuration/gui/apikey)' "$d/config.xml")
-        curl -fsS -m 5 -X POST -H "X-API-Key: $key" \
-          "http://${syncthingGui}/rest/db/scan?folder=home" >/dev/null || true
-        break
-      done
+        # The fields we own, minus this device (Syncthing adds it itself).
+        local proj='{label, path, devices: ([.devices[].deviceID | select(. != $me)] | sort), versioning: {type: .versioning.type, params: .versioning.params}}'
+        for f in "''${mine[@]}"; do
+          id=$(jq -r .id <<<"$f")
+          # Deleted or replaced files go to <folder>/.stversions for two weeks.
+          want=$(jq -c --arg home "$home" '{
+            id, label, path: ($home + "/" + .path),
+            devices: [.devices[] | {deviceID: .}],
+            versioning: {type: "trashcan", params: {cleanoutDays: "14"}}
+          }' <<<"$f")
+          have=$(jq -c --arg id "$id" --arg me "$me" ".[] | select(.id == \$id) | $proj" <<<"$current")
+          need=$(jq -c --arg me "$me" "$proj" <<<"$want")
+          if [[ $have != "$need" ]]; then
+            echo "home-sync: configuring folder $id"
+            api PUT "config/folders/$id" -H 'Content-Type: application/json' -d "$want" >/dev/null
+          elif [[ -v changed[$id] ]]; then
+            # Rescan now so it rereads the ignores (it would on its next scan).
+            api POST "db/scan?folder=$id" >/dev/null || true
+          fi
+        done
+      }
+
+      push() {
+        local targets=() paths=() rels=() p abs t status=0
+        while (($#)); do
+          case $1 in
+            -t | --to)
+              targets+=("$2")
+              shift 2
+              ;;
+            -h | --help)
+              usage
+              exit 0
+              ;;
+            --)
+              shift
+              paths+=("$@")
+              break
+              ;;
+            *)
+              paths+=("$1")
+              shift
+              ;;
+          esac
+        done
+        ((''${#paths[@]})) || {
+          usage >&2
+          exit 2
+        }
+        if ((!''${#targets[@]})); then
+          for t in "''${hosts[@]}"; do
+            [[ $t == "$host" ]] || targets+=("$t")
+          done
+        fi
+        for p in "''${paths[@]}"; do
+          abs=$(realpath -s -- "$p")
+          [ -e "$abs" ] || die "$p does not exist"
+          [[ $abs == "$home"/* ]] || die "$p is not under ~"
+          rels+=("''${abs#"$home"/}")
+        done
+        cd "$home"
+        for t in "''${targets[@]}"; do
+          echo "→ $t"
+          rsync -aR --info=progress2 --rsync-path=${lib.escapeShellArg remoteRsync} -- "''${rels[@]}" "$t:" || status=1
+        done
+        return "$status"
+      }
+
+      case ''${1:-} in
+        apply) apply ;;
+        push)
+          shift
+          push "$@"
+          ;;
+        -h | --help | help) usage ;;
+        *)
+          usage >&2
+          exit 2
+          ;;
+      esac
     '';
   };
 in
 {
   options.modules.home-sync = {
-    enable = mkEnableOption "Syncthing sync of ~ between machines";
+    enable = mkEnableOption "Syncthing sync of chosen folders under ~ between machines";
 
     devices = mkOption {
       type = types.attrsOf types.str;
@@ -147,10 +346,71 @@ in
         legion = "ABCDEFG-...";
       };
       description = ''
-        Syncthing device IDs by MagicDNS name (`syncthing device-id` on each
-        machine). Empty IDs are skipped, so a machine can be listed before
-        its ID is known.
+        Syncthing device IDs by hostname, which is also the MagicDNS name
+        (`syncthing device-id` on each machine). Empty IDs are skipped, so a
+        machine can be listed before its ID is known.
       '';
+    };
+
+    folders = mkOption {
+      default = { };
+      example = {
+        src.path = "src";
+        documents = {
+          path = "Documents";
+          hostPaths.macbook-pro = "Documents/Synced";
+        };
+      };
+      description = ''
+        Folders to sync, by Syncthing folder ID (the same on every host).
+        Anything not listed stays on its machine; `home-sync push` copies it
+        once.
+      '';
+      type = types.attrsOf (
+        types.submodule (
+          { name, ... }:
+          {
+            options = {
+              enable = mkOption {
+                type = types.bool;
+                default = true;
+              };
+              path = mkOption {
+                type = types.strMatching "[^/].*";
+                description = "Path relative to ~.";
+              };
+              hostPaths = mkOption {
+                type = types.attrsOf (types.nullOr (types.strMatching "[^/].*"));
+                default = { };
+                example = {
+                  macbook-pro = "Developer";
+                  zephyrus = null;
+                };
+                description = "Path relative to ~ on particular hosts; null leaves it off that host.";
+              };
+              hosts = mkOption {
+                type = types.nullOr (types.listOf types.str);
+                default = null;
+                description = "Hosts it syncs between (null: all of `devices`).";
+              };
+              label = mkOption {
+                type = types.str;
+                default = name;
+              };
+              gitIgnored = mkOption {
+                type = types.bool;
+                default = true;
+                description = "Leave out what git ignores in repos inside it (and common build outputs).";
+              };
+              ignores = mkOption {
+                type = types.listOf types.str;
+                default = [ ];
+                description = "More Syncthing ignore patterns, relative to the folder.";
+              };
+            };
+          }
+        )
+      );
     };
 
     alwaysSync = mkOption {
@@ -164,171 +424,98 @@ in
         Paths to sync even though git ignores them: local work kept out of
         commits, secrets, state. `/path` is relative to ~; anything else is a
         git glob matched at any depth (`.env`, `*.tfstate`). They only beat
-        git's ignores, not the fixed list below (caches, node_modules, ...).
+        git's ignores, not a folder's own `ignores` or the build outputs.
       '';
     };
-
-    extraIgnores = mkOption {
-      type = types.listOf types.str;
-      default = [ ];
-      description = "More Syncthing ignore patterns (relative to ~).";
-    };
   };
 
-  config = mkIf cfg.enable {
-    services.syncthing = {
-      enable = true;
-      overrideDevices = true;
-      overrideFolders = true;
-      settings = {
-        options = {
-          globalAnnounceEnabled = false;
-          localAnnounceEnabled = false;
-          relaysEnabled = false;
-          natEnabled = false;
-          urAccepted = -1;
-        };
+  config = mkIf cfg.enable (
+    lib.mkMerge [
+      {
+        assertions = lib.mapAttrsToList (id: f: {
+          assertion = lib.all (h: cfg.devices ? ${h}) (
+            (if f.hosts == null then [ ] else f.hosts) ++ lib.attrNames f.hostPaths
+          );
+          message = "modules.home-sync.folders.${id}: hosts and hostPaths must name hosts in modules.home-sync.devices";
+        }) cfg.folders;
 
-        devices = mapAttrs (name: id: {
-          inherit id;
-          addresses = [ "tcp://${name}:22000" ];
-        }) devices;
+        # Syncthing's own files in a folder that is (or holds) a repo.
+        programs.git.ignores = [
+          ".stfolder"
+          ".stignore"
+          ".stversions"
+        ];
+        home.packages = [
+          home-sync
+          pkgs.rsync # the receiving end of `home-sync push`
+        ];
 
-        folders.home = {
-          path = config.home.homeDirectory;
-          label = "Home";
-          devices = lib.attrNames devices;
-          # Deleted or replaced files go to ~/.stversions for two weeks.
-          versioning = {
-            type = "trashcan";
-            params.cleanoutDays = "14";
+        services.syncthing = {
+          enable = true;
+          overrideDevices = true;
+          # Folders differ per host, so `home-sync apply` manages them.
+          overrideFolders = false;
+          settings = {
+            options = {
+              globalAnnounceEnabled = false;
+              localAnnounceEnabled = false;
+              relaysEnabled = false;
+              natEnabled = false;
+              urAccepted = -1;
+            };
+
+            devices = mapAttrs (name: id: {
+              inherit id;
+              addresses = [ "tcp://${name}:22000" ];
+            }) devices;
           };
-          ignorePatterns = [
-            "#include ${gitIgnoredFile}"
-
-            # The include itself is per machine
-            "/.local/state/home-sync"
-
-            # Games: PC only
-            "/SteamLibrary"
-            "/Games"
-            "/.local/share/Steam"
-            "/.steam"
-            "/.steampath"
-            "/.steampid"
-
-            # Caches and per-machine state
-            "/.cache"
-            "/.local/share/containers"
-            "/.local/share/docker"
-            "/.local/share/Trash"
-            "/.local/state/wireplumber"
-            "/.zcompdump*"
-            "/core.*"
-
-            # Nix and home-manager
-            "/.nix-profile"
-            "/.nix-defexpr"
-            "/.local/state/nix"
-            "/.local/state/home-manager"
-
-            # Syncthing itself
-            "/.config/syncthing"
-            "/.local/state/syncthing"
-
-            # Browsers (live databases)
-            "/.mozilla"
-            "/.config/mozilla" # newer Firefox keeps its profile here
-            "/.config/google-chrome"
-            "/.config/Bitwarden" # vault cache rewritten while open; it syncs through its own server
-
-            # Discord: its Electron caches (rebuilt on launch)
-            "/.config/discord/Cache"
-            "/.config/discord/Code Cache"
-            "/.config/discord/GPUCache"
-            "/.config/discord/DawnGraphiteCache"
-            "/.config/discord/DawnWebGPUCache"
-            "/.config/discord/discord_asset_cache"
-
-            # chronicle's session archive: stays on the machine running the
-            # collector (users/mirza/linux.nix)
-            "/.local/share/chronicle"
-
-            # Live state each machine keeps for itself: open databases and
-            # files rewritten constantly conflict when both sides run
-            "/.local/share/zed" # Zed's databases and logs (settings are in ~/.config/zed)
-            "/.local/share/opencode" # OpenCode's SQLite database
-            "/.local/share/steam-config-nix"
-            "/.local/state" # per-machine app state (dms, rom, ...)
-            "/.zsh_history"
-
-            # Runtimes and binaries apps download for themselves
-            "/.local/share/zed/node"
-            "/.local/share/GitKrakenCLI/versions"
-
-            # Claude Code: sessions (projects/), memory, history, plugins
-            # and settings.json sync, so `claude --resume` picks up a
-            # session from the other machine. Per machine:
-            "/.claude/.credentials.json" # OAuth tokens rotate: log in on each machine
-            "/.claude.json" # rewritten by every running instance
-            "/.claude/backups" # of .claude.json
-            "/.claude/profile.json" # profile-switch link into this host's store
-            "/.claude/sessions" # live session PIDs
-            "/.claude/session-env"
-            "/.claude/shell-snapshots"
-            "/.claude/ide"
-            "/.claude/daemon*"
-            "/.claude/jobs"
-            "/.claude/cache"
-            "/.claude/telemetry"
-            "/.claude/policy-limits*" # fetched and signed per machine
-            "/.claude/remote-settings*"
-            "/.claude/.last-cleanup"
-
-            # Build outputs, anywhere. Normally gitignored too, but these
-            # also cover the minutes before the next git scan (a path that
-            # synced and became ignored later stays on the peer) and
-            # folders outside any repo.
-            "(?d)result"
-            "(?d)result-*"
-            "(?d).direnv"
-            "(?d).devenv"
-            "(?d)node_modules"
-            "(?d).venv" # Python virtualenvs hold this machine's absolute paths
-            "/.local/share/go/pkg" # module cache (GOPATH, users/mirza/default.nix)
-          ]
-          ++ cfg.extraIgnores;
         };
-      };
-    };
+      }
 
-    # Syncthing refuses to load a folder whose #include is missing.
-    home.activation.homeSyncGitIgnored = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-      run mkdir -p "$HOME/${dirOf gitIgnoredFile}"
-      run touch "$HOME/${gitIgnoredFile}"
-    '';
+      # Apply once Syncthing is up, then every 5 minutes (new repos, ignores).
+      (mkIf pkgs.stdenv.hostPlatform.isLinux {
+        systemd.user.services.home-sync = {
+          Unit = {
+            Description = "Configure Syncthing folders and ignores for home-sync";
+            After = [
+              "syncthing.service"
+              "syncthing-init.service"
+            ];
+          };
+          Service = {
+            Type = "oneshot";
+            ExecStart = "${lib.getExe home-sync} apply";
+            Nice = 10;
+            IOSchedulingClass = "idle";
+          };
+          Install.WantedBy = [ "syncthing.service" ];
+        };
+        systemd.user.timers.home-sync = {
+          Unit.Description = "Refresh home-sync's Syncthing folders and ignores";
+          Timer = {
+            OnActiveSec = "5min";
+            OnUnitActiveSec = "5min";
+          };
+          Install.WantedBy = [ "timers.target" ];
+        };
+      })
 
-    # Refresh the list before Syncthing starts and every 5 minutes after.
-    systemd.user.services.home-sync-gitignored = {
-      Unit = {
-        Description = "List gitignored paths under ~ for Syncthing";
-        Before = [ "syncthing.service" ];
-      };
-      Service = {
-        Type = "oneshot";
-        ExecStart = lib.getExe gitIgnored;
-        Nice = 10;
-        IOSchedulingClass = "idle";
-      };
-      Install.WantedBy = [ "syncthing.service" ];
-    };
-    systemd.user.timers.home-sync-gitignored = {
-      Unit.Description = "Refresh gitignored paths for Syncthing";
-      Timer = {
-        OnActiveSec = "5min";
-        OnUnitActiveSec = "5min";
-      };
-      Install.WantedBy = [ "timers.target" ];
-    };
-  };
+      (mkIf pkgs.stdenv.hostPlatform.isDarwin {
+        launchd.agents.home-sync = {
+          enable = true;
+          config = {
+            ProgramArguments = [
+              (lib.getExe home-sync)
+              "apply"
+            ];
+            RunAtLoad = true;
+            StartInterval = 300;
+            ProcessType = "Background";
+            LowPriorityIO = true;
+            Nice = 10;
+          };
+        };
+      })
+    ]
+  );
 }

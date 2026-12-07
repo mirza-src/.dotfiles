@@ -48,8 +48,6 @@ lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
     # "1091500".name = "Cyberpunk 2077";
   };
 
-  # ~ synced between the two NixOS machines (modules/home-manager/home-sync.nix).
-  # Device IDs: `syncthing device-id` on each machine.
   # chronicle's collector owns the session archive and effort notes; it
   # runs on legion only. Settings: chronicle's internal/config/config.go.
   programs.chronicle = {
@@ -65,25 +63,5 @@ lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
       previewURL = "https://legion.tailc4d4bc.ts.net/blog-preview";
       denylist = [ ];
     };
-  };
-
-  modules.home-sync = {
-    enable = true;
-    devices = {
-      legion = "53K6PDQ-2LS5K3P-F5CRUBU-DDKRQLX-AWSYUPU-GMFNQLP-HDKWTPC-TWWYGA3";
-      zephyrus = "KISVEKP-LYY6NDI-YMM366Y-KA3DMTB-K6MXXBW-VPPOSNX-RQOTLZN-JDIXRAP";
-    };
-    # Gitignored, but local work, secrets or state wanted on both machines.
-    alwaysSync = [
-      ".claude/settings.local.json"
-      ".env"
-      ".env.*"
-      "*.tfstate"
-      "*.tfstate.backup"
-      "*.tfvars"
-      # flatcar/scripts keeps its agent plans out of git (.git/info/exclude)
-      "/src/giantswarm/flatcar/scripts/docs/agents"
-      "/src/giantswarm/flatcar/scripts/GLOSSARY.md"
-    ];
   };
 }
