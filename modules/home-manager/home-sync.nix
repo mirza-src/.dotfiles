@@ -54,7 +54,32 @@ let
     "(?d).devenv"
     "(?d)node_modules"
     "(?d).venv" # Python virtualenvs hold this machine's absolute paths
+
+    # The parts of .git each machine keeps for itself: leftovers of the last
+    # fetch/merge/commit, live locks, caches git rebuilds, and hooks (devenv
+    # writes them with this host's store paths). Objects, refs, config, logs
+    # (the stash list) and the index sync, so the repo state is the same
+    # everywhere.
+    "(?d).git/FETCH_HEAD"
+    "(?d).git/ORIG_HEAD"
+    "(?d).git/COMMIT_EDITMSG"
+    "(?d).git/*.lock"
+    "(?d).git/**/*.lock"
+    "(?d).git/gc.log"
+    "(?d).git/gc.pid"
+    "(?d).git/fsmonitor--daemon*"
+    "(?d).git/hooks"
+    "(?d).git/objects/info/commit-graph"
+    "(?d).git/objects/info/commit-graphs"
+    "(?d).git/objects/pack/multi-pack-index*"
   ];
+
+  # Repos in folders that sync: every path any host uses for one.
+  repoPaths = lib.unique (
+    lib.concatMap (f: lib.filter (p: p != null) ([ f.path ] ++ lib.attrValues f.hostPaths)) (
+      lib.attrValues (filterAttrs (_: f: f.gitIgnored) folders)
+    )
+  );
 
   # What each host syncs, by hostname: [{ id, label, path, devices, ... }].
   plan = pkgs.writeText "home-sync.json" (
@@ -445,6 +470,24 @@ in
           ".stignore"
           ".stversions"
         ];
+
+        # In synced repos, git compares only size and mtime (which Syncthing
+        # keeps) to tell whether a file changed. By default it also compares
+        # inode, device and ctime, which differ on every machine, so an index
+        # from another machine looked stale: each git status (an editor's,
+        # say) rewrote it, the rewrite synced back, and the machines kept
+        # trading .git/index and raising conflicts.
+        programs.git.includes = map (p: {
+          condition = "gitdir:~/${p}/";
+          contents.core = {
+            checkStat = "minimal";
+            trustctime = false;
+            # Both keep machine-specific state in the index.
+            untrackedCache = false;
+            fsmonitor = false;
+          };
+        }) repoPaths;
+
         home.packages = [
           home-sync
           pkgs.rsync # the receiving end of `home-sync push`
