@@ -58,7 +58,8 @@ lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
       host = "legion";
     };
     settings = {
-      maxOpenDrafts = 10;
+      # 0: ask before drafting each finished effort; raise to auto-draft.
+      maxOpenDrafts = 0;
       # Draft PR previews, served by Caddy on legion (hosts/nixos/legion).
       previewDir = "/var/lib/blog-preview";
       previewURL = "https://legion.tailc4d4bc.ts.net/blog-preview";
