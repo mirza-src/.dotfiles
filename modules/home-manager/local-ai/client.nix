@@ -140,11 +140,19 @@ in
   config = mkIf cfg.enable {
     home.packages = [ pkgs.jq ]; # status line
 
+    xdg.configFile = lib.mapAttrs' (
+      name: file: lib.nameValuePair "claude-profiles/${name}.json" { source = file; }
+    ) profiles;
+
     programs.profile-switch = {
       enable = true;
       switches.claude = {
         link = profileLink;
-        options = lib.mapAttrs (_: toString) profiles;
+        # Stable paths home-manager keeps pointing at the current generation:
+        # a link straight into the store breaks once garbage collection
+        # removes an old generation, and long-running programs (chronicle's
+        # drafter) would start claude with a missing settings file.
+        options = lib.mapAttrs (name: _: "${config.xdg.configHome}/claude-profiles/${name}.json") profiles;
         default = "cloud";
         env = "CLAUDE_PROFILE";
       };
