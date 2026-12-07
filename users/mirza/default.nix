@@ -175,6 +175,9 @@
       nixd
       nixfmt
     ];
+    # By name, not store path: the settings file is in this repo, synced
+    # between platforms whose store paths differ (home-sync).
+    userSettings.context_servers.chronicle.command = lib.mkForce "chronicle";
   };
 
   programs.obsidian = {

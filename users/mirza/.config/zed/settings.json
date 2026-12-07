@@ -11,19 +11,27 @@
   },
   "cli_default_open_behavior": "existing_window",
   "git_panel": {
-    "group_by": "staging",
+    "group_by": "staging"
   },
   "base_keymap": "VSCode",
   "format_on_save": "on",
   "code_actions_on_format": {
-    "source.organizeImports": true,
+    "source.organizeImports": true
   },
   "edit_predictions": {
-    "provider": "copilot",
+    "provider": "copilot"
   },
   "language_models": {
     "ollama": {
-      "api_url": "http://localhost:11434",
-    },
+      "api_url": "http://localhost:11434"
+    }
   },
+  "context_servers": {
+    "chronicle": {
+      "args": [
+        "mcp"
+      ],
+      "command": "chronicle"
+    }
+  }
 }
