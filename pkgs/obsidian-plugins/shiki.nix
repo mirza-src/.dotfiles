@@ -5,7 +5,7 @@
 }:
 stdenv.mkDerivation (finalAttrs: {
   pname = "obsidian-shiki-plugin";
-  version = "0.8.0";
+  version = "0.8.1";
   phases = [
     "installPhase"
     "fixupPhase"
@@ -13,7 +13,7 @@ stdenv.mkDerivation (finalAttrs: {
 
   src = fetchzip {
     url = "https://github.com/mProjectsCode/${finalAttrs.pname}/releases/download/${finalAttrs.version}/shiki-highlighter-${finalAttrs.version}.zip";
-    hash = "sha256-s8qBMMGeA9cwlY4DNoGmoGIY6M6YZgnoa2Mwin458Q0=";
+    hash = "sha256-Iyy0iH30cGFfoDcTKCuO8jOAG550dMfbl3Foe9yrHcY=";
   };
 
   installPhase = ''
