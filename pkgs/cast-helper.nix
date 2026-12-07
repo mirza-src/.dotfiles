@@ -39,13 +39,13 @@ let
 in
 buildGoModule (finalAttrs: {
   pname = "cast-helper";
-  version = "0.2.0";
+  version = "0.2.1";
 
   src = fetchFromGitHub {
     owner = "Conava";
     repo = "dux-cast";
     tag = "v${finalAttrs.version}";
-    hash = "sha256-39pZjbktT/mFBesS089QnW01qefsQQAE4iHJb4wMeDg=";
+    hash = "sha256-kzW6+kjkoSUq1tMTnmg8iHSZpd1kxJYYA0+FjROh0EA=";
   };
 
   vendorHash = "sha256-JdnJBwV2DHo/1EZ5v6bxC1JK/5PUIZeRmjroMnZrQoQ=";
