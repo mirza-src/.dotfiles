@@ -34,11 +34,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796576178,
-        "narHash": "sha256-DI2IrH9a2AjjZMXMxFx5sJK7FlNNocCl2ueg7PoKAv0=",
+        "lastModified": 1796646822,
+        "narHash": "sha256-V+tUlj3lgesknQqQQjU9a3/QCWK/iKPxPd0YLYYHxuU=",
         "owner": "mirza-src",
         "repo": "chronicle",
-        "rev": "151f5efd439bc535e826ed27fbdb3f9e9df4b234",
+        "rev": "e72a7b42345ee64d56fcd49c01ae9aee83390c29",
         "type": "github"
       },
       "original": {
