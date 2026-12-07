@@ -25,7 +25,17 @@
   modules.shell.enable = true; # zsh, tmux, neovim, direnv, fzf, starship
 
   programs.home-manager.enable = true;
-  programs.claude-code.enable = true;
+  programs.claude-code = {
+    enable = true;
+    # Merged over ~/.claude/settings.json on every switch, so only fixed
+    # preferences go here; /model, /effort etc. save to that file, which
+    # home-sync carries to the other machines.
+    # No Co-Authored-By trailer or PR footer.
+    settings.attribution = {
+      commit = "";
+      pr = "";
+    };
+  };
 
   # Go's workspace (installed tools, module cache) out of sight instead of
   # ~/go. The go package itself comes from modules.giantswarm.
