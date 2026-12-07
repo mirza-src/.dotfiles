@@ -6,16 +6,16 @@
 }:
 buildGo127Module (finalAttrs: {
   pname = "wacli";
-  version = "0.26.0";
+  version = "0.27.0";
 
   src = fetchFromGitHub {
     owner = "openclaw";
     repo = "wacli";
     tag = "v${finalAttrs.version}";
-    hash = "sha256-CVjttZfkV1kIHxZTmWSJL3h4Zt/+c7A11LIJBrQu8kc=";
+    hash = "sha256-9Ubmdn7yVcVFEhUjYNGXy5HluPjdmmvIFypdwpxo05I=";
   };
 
-  vendorHash = "sha256-PsKqI3zzNw5e38DSfa/qjorfjFsTxTRzNcw/EH4L9rk=";
+  vendorHash = "sha256-Wtp46gitaO51mLZoUxKb/aIx8AvXYovtnaGaG5SzhiY=";
 
   subPackages = [ "cmd/wacli" ];
 
