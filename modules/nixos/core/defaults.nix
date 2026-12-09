@@ -8,6 +8,44 @@
 }:
 let
   cfg = config.host;
+
+  pamSudoNonInteractiveSsh = pkgs.writeShellApplication {
+    name = "pam-sudo-noninteractive-ssh";
+    runtimeInputs = [ pkgs.coreutils ];
+    text = ''
+      # Succeed (exit 0) only when sudo is invoked from a non-interactive SSH
+      # session (no TTY, and sshd / sshd-session in the ancestor process tree).
+      # Any other caller exits 1 so PAM skips pam_ssh_agent_auth and falls
+      # through to password (or biometric) auth.
+      case "''${PAM_TTY:-}" in
+        "" | unknown) ;;
+        *) exit 1 ;;
+      esac
+
+      pid=$PPID
+      while [[ "$pid" =~ ^[0-9]+$ ]] && (( pid > 1 )); do
+        exe=$(readlink "/proc/$pid/exe" 2>/dev/null || true)
+        exe=''${exe% (deleted)}
+        case "$exe" in
+          /nix/store/*-openssh-*/bin/sshd \
+          | /nix/store/*-openssh-*/sbin/sshd \
+          | /nix/store/*-openssh-*/libexec/sshd-session)
+            exit 0
+            ;;
+        esac
+
+        read -r stat < "/proc/$pid/stat" 2>/dev/null || exit 1
+        rest=''${stat##*\) }
+        read -r _ ppid _ <<< "$rest"
+        if [[ ! "$ppid" =~ ^[0-9]+$ ]] || (( ppid == pid )); then
+          exit 1
+        fi
+        pid=$ppid
+      done
+
+      exit 1
+    '';
+  };
 in
 {
   config = lib.mkIf cfg.enable {
@@ -93,13 +131,22 @@ in
     # 3. sudo systemctl restart nix-daemon
     systemd.services.nix-daemon.serviceConfig.EnvironmentFile = "-/etc/nix/github-private.env";
 
-    # sudo also accepts a key from the SSH agent forwarded by the caller, if
-    # it is one of the user's authorized keys (common/defaults.nix). This
-    # lets `deploy` (flake.nix, ssh -A) switch the system without a password.
-    # Locally too: any shell with SSH_AUTH_SOCK on that agent (the Bitwarden
-    # one by default) gets sudo through it, whenever the agent hands out the key.
+    # sudo accepts a forwarded SSH agent key (common/core/defaults.nix), gated
+    # to non-interactive SSH sessions (no TTY + sshd ancestor) so `deploy`
+    # (`ssh -A`) stays passwordless while interactive sessions (local and SSH)
+    # and local non-interactive shells fall through to normal authentication.
     security.pam.sshAgentAuth.enable = true;
     security.pam.services.sudo.sshAgentAuth = true;
+    security.pam.services.sudo.rules.auth.ssh_agent_auth_noninteractive_only = {
+      enable = config.security.pam.services.sudo.rules.auth.ssh_agent_auth.enable;
+      order = config.security.pam.services.sudo.rules.auth.ssh_agent_auth.order - 1;
+      control = "[success=ignore default=1]";
+      modulePath = "${config.security.pam.package}/lib/security/pam_exec.so";
+      args = [
+        "quiet"
+        (lib.getExe pamSudoNonInteractiveSsh)
+      ];
+    };
 
     programs.nix-ld.enable = true;
     programs.nix-ld.libraries = with pkgs; [
