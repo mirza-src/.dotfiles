@@ -71,7 +71,10 @@ in
       };
 
       # fnlock [on|off|toggle|status|reapply], for shortcuts and the DMS plugin.
-      environment.systemPackages = [ pkgs.fnlock ];
+      environment.systemPackages = with pkgs; [
+        fnlock
+        ryzenadj
+      ];
     })
   ];
 }

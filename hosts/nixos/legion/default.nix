@@ -7,7 +7,6 @@
 }:
 {
   imports = [
-    ./programs.nix
     ./users.nix
     ./sunshine.nix
 
@@ -41,7 +40,8 @@
     displayName = "Legion Tower 7i";
   };
   programs.shell.enable = true;
-  programs.nix-tools.enable = true;
+  programs.workstation.enable = true;
+  programs.dev.enable = true;
 
   services.xserver.xkb.layout = "us";
   time.timeZone = null;

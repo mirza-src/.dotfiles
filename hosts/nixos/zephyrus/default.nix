@@ -5,7 +5,6 @@
 }:
 {
   imports = [
-    ./programs.nix
     ./users.nix
 
     ./hardware-configuration.nix
@@ -83,7 +82,8 @@
     displayName = "Zephyrus G14";
   };
   programs.shell.enable = true;
-  programs.nix-tools.enable = true;
+  programs.workstation.enable = true;
+  programs.dev.enable = true;
 
   services.xserver.xkb.layout = "us";
   time.timeZone = null;

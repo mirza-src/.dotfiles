@@ -39,7 +39,7 @@
   };
 
   # Go's workspace (installed tools, module cache) out of sight instead of
-  # ~/go. The go package itself comes from programs.giantswarm.
+  # ~/go. The go package itself comes from the host (programs.dev).
   programs.go = {
     enable = true;
     package = null;
@@ -147,7 +147,6 @@
       "/src/giantswarm/flatcar/scripts/GLOSSARY.md"
     ];
   };
-  programs.zsh.enable = true;
   programs.git = {
     enable = true;
     signing.signByDefault = true;
@@ -185,16 +184,10 @@
   };
   services.ssh-agent.enable = true;
 
-  programs.firefox.enable = true;
-  programs.lapce.enable = true;
   programs.zed-editor = {
     enable = true;
-    # Settings: .config/zed/settings.json (linked below, writable). Nix language
-    # server and formatter on Zed's PATH on every platform.
-    extraPackages = with pkgs; [
-      nixd
-      nixfmt
-    ];
+    # Binary comes from the host (programs.workstation); HM only writes user settings.
+    package = null;
     # By name, not store path: the settings file is in this repo, synced
     # between platforms whose store paths differ (home-sync).
     userSettings.context_servers.chronicle.command = lib.mkForce "chronicle";
@@ -285,8 +278,6 @@
   '';
 
   home.packages = with pkgs; [
-    wget
-    curl
     # `deploy .#<host>`: switch machines (flake.nix deploy.nodes). Flakes
     # evaluate purely, so the nodes can't name the user running it: the
     # wrapper passes it as --ssh-user (which the home profile activates as)
@@ -298,34 +289,18 @@
       exec ${deploy-rs}/bin/deploy --ssh-user "$(id -un)" "$@"
     '')
 
-    rclone
-    catppuccin
-
-    # Graphical applications
+    # Personal applications
     discord
-    google-chrome
-    mailspring
-    kitty
     slack
     postman
     bitwarden-desktop
     bitwarden-cli
-    lite-xl
     thincast-client # RDP client for legion's remote desktops (pkgs/thincast-client.nix)
-
-    # Language toolchains (GHC, node, python, JDK, ...) live in per-project
-    # devenv shells: `nix flake init -t ~/.dotfiles` for a new project.
 
     # Utilities
     cachix
     cachix-sync # pushes what this machine built to the mirza cache
-    gh
     bleachbit
-    czkawka-full
-    moodle-dl
-
-    # (azure-cli.withExtensions [ azure-cli.extensions.ssh ])
-    ansible
   ];
 
   # Cross-platform app configs from ./.config (writable symlinks into this repo).
@@ -341,8 +316,7 @@
   specialisation = {
     study.configuration = {
       xdg.dataFile."home-manager/profile".text = "study";
-      # met3d is Linux-only
-      home.packages = lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.met3d ];
+      home.packages = [ pkgs.moodle-dl ] ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.met3d ];
     };
 
     work.configuration = {

@@ -27,24 +27,18 @@ in
   };
 
   config = mkIf cfg.enable {
-    home.packages = with pkgs; [
-      kubectl
-      kubectx
-      kubelogin
-      kubelogin-oidc
-      (
-        if cfg.helmPlugins == [ ] then
-          kubernetes-helm
-        else
-          wrapHelm kubernetes-helm { plugins = cfg.helmPlugins; }
-      )
-      stern
-      helmfile
-      kubetail
-      lens
-      kubectl-tree
-    ];
-    programs.k9s.enable = true;
+    home.packages =
+      with pkgs;
+      [
+        kubelogin
+        kubelogin-oidc
+        stern
+        kubetail
+        kubectl-tree
+      ]
+      ++ lib.optionals (cfg.helmPlugins != [ ]) [
+        (wrapHelm kubernetes-helm { plugins = cfg.helmPlugins; })
+      ];
     programs.kubecolor.enable = true;
     programs.kubecolor.enableZshIntegration = true;
   };

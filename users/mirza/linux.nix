@@ -10,19 +10,8 @@
 lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
 
   home.packages = with pkgs; [
-    i2c-tools
-    gcr_4 # GNOME keyring prompts (gcr-prompter)
-
-    # Graphical applications (macOS equivalents in darwin.nix)
-    libreoffice
-    vlc
-    ghostty
     veracrypt
-    protonplus
     rocketchat-desktop
-    kdePackages.dolphin
-    kdePackages.ark
-    kdePackages.filelight # disk usage (sunburst)
   ];
 
   # ~/Documents, ~/Downloads, ~/Pictures, ... (user-dirs.dirs), created when

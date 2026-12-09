@@ -36,11 +36,7 @@ in
     home.packages =
       with pkgs;
       [
-        go
-        jq
-        yq-go
         teleport'
-        github-cli
 
         tilt
         kind

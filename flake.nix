@@ -179,7 +179,6 @@ rec {
           overlays = lib.attrValues self.overlays;
           config = {
             inherit (self.lib) allowUnfreePredicate;
-            permittedInsecurePackages = [ "electron-39.8.10" ];
           };
         }
       );

@@ -44,6 +44,10 @@ in
       defaultText = lib.literalExpression ''"<home of primaryUser>/.dotfiles"'';
       description = "Path of this repository's checkout, used by nh.";
     };
+
+    fonts.enable = lib.mkEnableOption "the shared set of system fonts" // {
+      default = true;
+    };
   };
 
   config = lib.mkIf cfg.enable {
@@ -91,8 +95,30 @@ in
       in
       lib.optional (builtins.pathExists keys) keys;
 
+    fonts.packages = lib.mkIf cfg.fonts.enable (
+      with pkgs;
+      [
+        font-awesome
+        noto-fonts-color-emoji
+        meslo-lgs-nf
+        # Only the Nerd Fonts in use (all of them is several GB). symbols-only
+        # gives every other font the Nerd Font icons as a fallback.
+        nerd-fonts.fira-code
+        nerd-fonts.jetbrains-mono
+        nerd-fonts.symbols-only
+      ]
+    );
+
     environment.systemPackages = with pkgs; [
       git
+      wget
+      curl
+      jq
+      yq-go
+      ripgrep
+      fd
+      unzip
+      rsync
     ];
   };
 }

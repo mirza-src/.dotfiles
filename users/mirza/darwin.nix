@@ -8,22 +8,12 @@
   ...
 }:
 lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
-  home.packages = with pkgs; [
-    # macOS builds of apps that are Linux-built in linux.nix
-    libreoffice-bin
-    vlc-bin
-    ghostty-bin
+  targets.darwin.defaults."com.apple.dock".persistent-apps = [
+    "/Applications/Nix Apps/Firefox.app"
+    "/Applications/Nix Apps/Zed.app"
+    "/Applications/Nix Apps/kitty.app"
+    "${config.home.homeDirectory}/Applications/Home Manager Apps/Slack.app"
   ];
-  # Fonts come from the host on both platforms (host.fonts).
-
-  targets.darwin.defaults."com.apple.dock".persistent-apps =
-    map (app: "${config.home.homeDirectory}/Applications/Home Manager Apps/${app}.app")
-      [
-        "Firefox"
-        "Zed"
-        "kitty"
-        "Slack"
-      ];
 
   # The Dock only rereads its settings on restart: restart it when the app
   # list changed since the last switch.
@@ -42,6 +32,6 @@ lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
       fi
     '';
 
-  # Not available on macOS: veracrypt, protonplus, rocketchat-desktop,
-  # Dolphin/Ark, i2c-tools, eduvpn-client.
+  # Not available on macOS: veracrypt, rocketchat-desktop, Dolphin/Ark,
+  # i2c-tools, eduvpn-client, ungoogled-chromium.
 }

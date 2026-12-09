@@ -27,8 +27,8 @@
     displayName = "MacBook Pro M1";
   };
   programs.shell.enable = true;
-  programs.nix-tools.enable = true;
-  host.fonts.enable = true;
+  programs.workstation.enable = true;
+  programs.dev.enable = true;
   programs.onepassword.enable = true;
   services.keep-awake.enable = true;
   services.tailscale.enable = true;

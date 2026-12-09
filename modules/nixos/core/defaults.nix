@@ -42,8 +42,21 @@ in
     services.hardware.bolt.enable = true;
     services.accounts-daemon.enable = true;
     environment.systemPackages = with pkgs; [
-      ryzenadj
-      kdiskmark
+      # Hardware & device management
+      lshw
+      pciutils
+      usbutils
+      i2c-tools
+
+      # Networking diagnostics
+      dnsutils
+      tcpdump
+
+      # Disk & encryption management
+      libbde
+      cryptsetup
+      dislocker
+      gparted
     ];
 
     # GitHub token for fetchFromGitHub { private = true; } sources. Builds run
