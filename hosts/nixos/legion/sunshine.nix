@@ -1,18 +1,9 @@
-# Sunshine game streaming (started on demand). With services.mango-headless
-# enabled it streams a headless mango session that lives as long as Sunshine;
-# otherwise it captures the regular desktop.
+# Sunshine game streaming (started on demand).
 {
   pkgs,
-  lib,
-  config,
   ...
 }:
-let
-  headless = config.services.mango-headless;
-in
 {
-  # services.mango-headless.enable = true;
-
   services.sunshine = {
     enable = true;
     autoStart = false;
@@ -40,25 +31,6 @@ in
           ];
         }
       ];
-    };
-  };
-
-  # Only when the headless compositor exists: setting these on a disabled
-  # mango-headless created a unit without ExecStart that Sunshine required.
-  systemd.user.services = lib.mkIf headless.enable {
-    mango-headless = {
-      bindsTo = [ "sunshine.service" ];
-      before = [ "sunshine.service" ];
-    };
-    sunshine = {
-      requires = [ "mango-headless.service" ];
-      after = [ "mango-headless.service" ];
-      environment = {
-        WAYLAND_DISPLAY = headless.wayland-display;
-        MANGO_INSTANCE_SIGNATURE = headless.socket;
-        XDG_SESSION_TYPE = "wayland";
-        XDG_CURRENT_DESKTOP = "mango";
-      };
     };
   };
 }

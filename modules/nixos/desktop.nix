@@ -60,7 +60,9 @@ let
   '';
 
   dmsSettings = (pkgs.formats.json { }).generate "dms-settings.json" cfg.dms.settings;
-  dmsPluginSettings = (pkgs.formats.json { }).generate "dms-plugin-settings.json" cfg.dms.pluginSettings;
+  dmsPluginSettings =
+    (pkgs.formats.json { }).generate "dms-plugin-settings.json"
+      cfg.dms.pluginSettings;
 
   # The installed autostart entry `name`, with mango added to its NotShowIn
   # (Hidden, i.e. absent, when nothing installs it).

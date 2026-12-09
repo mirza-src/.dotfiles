@@ -13,7 +13,7 @@
 #             screen (mango is still offered there).
 # Plasma and mango can't be served: Plasma has no X11 session any more and
 # GNOME's remote login only starts GNOME. For mango remotely there's
-# Sunshine (services.sunshine), e.g. with services.mango-headless.
+# Sunshine (services.sunshine).
 #
 # Ways in (each switchable):
 #   tailnet    rdp://<host>.<tailnet>:3389 / :3390; the certificate is

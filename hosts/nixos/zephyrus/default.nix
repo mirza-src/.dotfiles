@@ -84,8 +84,6 @@
   };
   modules.shell.enable = true;
   modules.nix.enable = true;
-  services.rke2.enable = false;
-  modules.k3s.enable = false;
 
   modules.locale = "en_US.UTF-8";
   services.xserver.xkb.layout = "us";
