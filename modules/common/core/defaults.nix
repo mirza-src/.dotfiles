@@ -89,6 +89,8 @@ in
 
     # The primary user's SSH keys (users/<user>/authorized_keys) on every
     # host, so machines can reach each other (deploy-rs, nix-share).
+    services.openssh.enable = lib.mkDefault true;
+
     users.users.${cfg.primaryUser}.openssh.authorizedKeys.keyFiles =
       let
         keys = ../../../users/${cfg.primaryUser}/authorized_keys;

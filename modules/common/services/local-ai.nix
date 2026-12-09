@@ -298,7 +298,11 @@ in
 
     machines = mkOption {
       type = types.listOf types.str;
-      default = [ host ];
+      default = [
+        "legion"
+        "zephyrus"
+        "macbook-pro"
+      ];
       example = [
         "zephyrus"
         "macbook-pro"

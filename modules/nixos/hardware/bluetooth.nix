@@ -13,11 +13,6 @@
       };
     };
 
-    # Automatically switch audio to the connected bluetooth device when it connect
-    services.pulseaudio.extraConfig = "
-      load-module module-switch-on-connect
-    ";
-
     # Using Bluetooth headset buttons to control media player
     systemd.user.services.mpris-proxy = {
       description = "Mpris proxy";

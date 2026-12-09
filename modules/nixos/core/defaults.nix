@@ -12,6 +12,30 @@ in
 {
   config = lib.mkIf cfg.enable {
     i18n.defaultLocale = lib.mkDefault "en_US.UTF-8";
+    services.xserver.xkb.layout = lib.mkDefault "us";
+    time.timeZone = lib.mkDefault null;
+    services.automatic-timezoned.enable = lib.mkDefault true;
+
+    services.printing.enable = lib.mkDefault true;
+    services.fwupd.enable = lib.mkDefault true;
+    networking.wireguard.enable = lib.mkDefault true;
+    networking.networkmanager.enable = lib.mkDefault true;
+
+    programs.vim.enable = lib.mkDefault true;
+    programs.git.enable = lib.mkDefault true;
+
+    services.avahi = {
+      enable = lib.mkDefault true;
+      # Forcefully nullify the legacy options to stop upstream modules from triggering warnings
+      publish.enable = lib.mkDefault null;
+      publish.userServices = lib.mkDefault null;
+      settings.publish = {
+        disable-publishing = lib.mkDefault false;
+        publish-addresses = lib.mkDefault true;
+        disable-user-service-publishing = lib.mkDefault false;
+      };
+    };
+
     boot.supportedFilesystems = [ "ntfs" ];
 
     # Keep /boot (4 GB ESP) from filling up.
@@ -38,8 +62,6 @@ in
       HandleLidSwitchDocked = "ignore";
       HandleLidSwitchExternalPower = "ignore";
     };
-    services.fprintd.enable = true;
-    services.hardware.bolt.enable = true;
     services.accounts-daemon.enable = true;
     environment.systemPackages = with pkgs; [
       # Hardware & device management

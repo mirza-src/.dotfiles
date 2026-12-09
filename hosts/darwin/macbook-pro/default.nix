@@ -31,37 +31,18 @@
   programs.dev.enable = true;
   programs.onepassword.enable = true;
   services.keep-awake.enable = true;
-  services.tailscale.enable = true;
-  services.tailscale.tailnetDomain = "tailc4d4bc.ts.net"; # https://macbook-pro.tailc4d4bc.ts.net
-  # Remote Login, key-only (keys: users/mirza/authorized_keys), like the
-  # NixOS hosts; deploy-rs reaches the Mac through it. Its home-manager copies
-  # apps, which macOS only allows over SSH with Full Disk Access (not
-  # settable from Nix): System Settings > General > Sharing > Remote Login
-  # (i) > "Allow full disk access for remote users".
-  services.openssh = {
-    enable = true;
-    extraConfig = ''
-      PasswordAuthentication no
-      KbdInteractiveAuthentication no
-      PermitRootLogin no
-    '';
-  };
-  # Shares its store with the other machines; x86_64-linux builds go to
-  # legion (modules/common/nix-share.nix).
+
+  # Remote Login, key-only (configured in modules/common/networking/ssh.nix).
+  # macOS only allows home-manager app copying over SSH with Full Disk Access:
+  # System Settings > General > Sharing > Remote Login (i) > "Allow full disk access for remote users".
+  services.tailscale.enable = true; # https://macbook-pro.tailc4d4bc.ts.net
   services.nix-share = {
     cache.enable = true;
     builder.hosts.legion = { };
   };
-  # http://macbook-pro/ (Open WebUI), /llm (local models on whichever
-  # machine is free), /comfyui/; see modules/common/local-ai.nix.
   services.local-ai = {
     enable = true;
     imageGen.enable = true;
-    machines = [
-      "legion"
-      "zephyrus"
-      "macbook-pro"
-    ];
   };
 
   networking.vpn.hs-fulda = {

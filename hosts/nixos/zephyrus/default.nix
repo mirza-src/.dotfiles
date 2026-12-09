@@ -1,12 +1,11 @@
 {
-  pkgs,
+  lib,
+  config,
   inputs,
   ...
 }:
 {
   imports = [
-    ./users.nix
-
     ./hardware-configuration.nix
 
     inputs.nixos-hardware.nixosModules.common-pc-laptop-ssd
@@ -14,8 +13,10 @@
     inputs.nixos-hardware.nixosModules.common-cpu-amd-pstate
     inputs.nixos-hardware.nixosModules.common-gpu-amd
     inputs.nixos-hardware.nixosModules.common-gpu-nvidia
-
   ];
+
+  # NixOS release of the first install; don't bump (see `man configuration.nix`).
+  system.stateVersion = "26.11";
 
   boot.kernelParams = [
     "kvm.enable_virt_at_load=0"
@@ -28,11 +29,12 @@
     # read back on resume.
     "hibernate.compressor=lz4"
   ];
+  boot.silent.enable = true;
+  # boot.secureBoot.enable = true;
+  boot.loader.systemd-boot.enable = true;
 
   # Swap file for hibernation (32 GB RAM). NixOS creates it on activation,
-  # with CoW disabled as btrfs requires. No resume=/resume_offset= needed:
-  # systemd stores the location in the HibernateLocation EFI variable and the
-  # systemd initrd resumes from it.
+  # with CoW disabled as btrfs requires.
   swapDevices = [
     {
       device = "/swap/swapfile";
@@ -42,39 +44,18 @@
 
   # Power off the ordinary way after writing the hibernation image instead
   # of through the firmware's S4 path, which intermittently leaves this
-  # laptop switched on (image written, keyboard backlight lit). Needs
-  # patches/nvidia-open-hibernate-shutdown-deadlock.patch, or the NVIDIA
-  # driver hangs this path every time.
+  # laptop switched on. Needs patches/nvidia-open-hibernate-shutdown-deadlock.patch.
   systemd.sleep.settings.Sleep.HibernateMode = "shutdown";
-  # Lid close and the suspend key use suspend-then-hibernate
-  # (modules/nixos/defaults.nix): hibernate after this long asleep.
   systemd.sleep.settings.Sleep.HibernateDelaySec = "1h";
 
   # Keep amdgpu out of the initrd (nixos-hardware's common-gpu-amd puts it
-  # there). With it in stage 1, resuming from hibernation hangs or comes back
-  # with a dead iGPU: 2 of 3 resumes on 7.3.1 ("ring mes_kiq_3.1.0 test failed
-  # (-110)") and 2 of 4 on 7.3.4; every resume without it has worked. The
-  # boot kernel would otherwise initialise the iGPU and have to quiesce it
-  # again before handing over to the hibernated kernel. The splash does not
-  # need it: Plymouth draws on the firmware framebuffer (silent-boot.nix).
+  # there); resuming from hibernation hangs or kills the iGPU with it in stage 1.
   hardware.amdgpu.initrd.enable = false;
 
   # Debugging freezes after resume (dGPU falling off the bus, 2026-11-16).
-  # Report every task stuck for 2 min, not only the first 10, so a frozen
-  # compositor shows up next to the driver threads it waits on.
   boot.kernel.sysctl."kernel.hung_task_warnings" = -1;
 
-  services.printing.enable = true;
-  services.fwupd.enable = true;
-  networking.wireguard.enable = true;
-  networking.networkmanager.enable = true;
   networking.networkmanager.wifi.powersave = false; # see WIFI_PWR_ON_BAT in power.nix
-  networking.networkmanager.plugins = with pkgs; [
-    networkmanager-openconnect
-  ];
-
-  # NixOS release of the first install; don't bump (see `man configuration.nix`).
-  system.stateVersion = "26.11";
 
   host = {
     enable = true;
@@ -84,57 +65,26 @@
   programs.shell.enable = true;
   programs.workstation.enable = true;
   programs.dev.enable = true;
-
-  services.xserver.xkb.layout = "us";
-  time.timeZone = null;
-  services.automatic-timezoned.enable = true;
+  programs.onepassword.enable = true;
 
   hardware.audio.enable = true;
   hardware.bluetooth.enable = true;
   hardware.asus.enable = true;
+  hardware.power.enable = true;
   hardware.gpu.nvidia.enable = true;
-  hardware.gpu.nvidia-prime.enable = true;
-  hardware.gpu.nvidia-prime.amdBusId = "PCI:101:0:0";
-  hardware.gpu.nvidia-prime.nvidiaBusId = "PCI:100:0:0";
+  hardware.gpu.nvidia-prime = {
+    enable = true;
+    amdBusId = "PCI:101:0:0";
+    nvidiaBusId = "PCI:100:0:0";
+  };
   # Experimental: live panel switching between iGPU and dGPU (cardwire
-  # "ultimate" mode), see modules/nixos/gpu/dynamic-mux.nix.
+  # "ultimate" mode), see modules/nixos/hardware/gpu/dynamic-mux.nix.
   hardware.gpu.dynamic-mux.enable = true;
-  programs.onepassword.enable = true;
+
   programs.gaming.enable = true;
-  # PS VR2 on Sony's PC adapter (modules/nixos/vr). Untested here: which GPU
-  # drives the USB-C DisplayPort output (iGPU or dGPU, and whether that
-  # depends on the MUX mode) isn't known; SteamVR leases the headset from
-  # whichever GPU it hangs off.
   programs.vr.enable = true;
   programs.vr.psvr2.enable = true; # drivers: driverkit (default), ignition, monado (psvr2-driver)
-  hardware.power.enable = true;
-  services.tailscale.enable = true;
-  services.tailscale.tailnetDomain = "tailc4d4bc.ts.net"; # https://zephyrus.tailc4d4bc.ts.net
-  # Shares its store with the other machines; builds go to legion while it's
-  # up (modules/common/nix-share.nix).
-  services.nix-share = {
-    cache.enable = true;
-    builder.hosts.legion = { };
-  };
-  # http://zephyrus/ (Open WebUI), /llm (local models on whichever machine is
-  # free), /comfyui/; see modules/common/local-ai.nix.
-  services.local-ai = {
-    enable = true;
-    imageGen.enable = true;
-    machines = [
-      "legion"
-      "zephyrus"
-      "macbook-pro"
-    ];
-  };
 
-  boot.silent.enable = true;
-  # boot.secureBoot.enable = true;
-  boot.loader.systemd-boot.enable = true;
-
-  services.xserver.enable = true;
-  # Default desktop: mango + DankMaterialShell + dms-greeter, DMS plugins and
-  # their system-level backends (modules/nixos/desktop.nix).
   services.desktop.enable = true;
   services.desktop.dms.settings.batteryChargeLimit = 80;
   services.desktop.dms.pluginSettings.rogControl.chassis = "Platinum White";
@@ -155,61 +105,35 @@
       };
     };
     # Left of the laptop.
-    lg-ultrafine = {
-      match = {
-        make = "LG Electronics";
-        model = "LG ULTRAFINE";
-      };
-      settings = {
-        width = 3840;
-        height = 2160;
-        refresh = "144.05";
-        x = -1920;
-        y = 0;
-        scale = 2;
-      };
-    };
-    # No position yet: mango places it next to the others.
-    tcl-tv = {
-      match = {
-        make = "TCL Corporation";
-        model = "Beyond TV";
-      };
-      settings = {
-        width = 3840;
-        height = 2160;
-        refresh = 60;
-        scale = 2;
-      };
-    };
+    lg-ultrafine.settings.x = -1920;
   };
-  # Face authentication (Gaze): sudo, polkit and the DMS lock screen, password
-  # stays as fallback. The RGB and IR cameras share one USB id; for the IR
-  # camera Gaze picks the mono (GREY) node of that device.
+  programs.dms-greeter.compositor.customConfig =
+    lib.mkIf (config.programs.dms-greeter.compositor.name == "mango")
+      ''
+        cursor_size=24
+        cursor_theme=Adwaita
+        trackpad_natural_scrolling=1
+        monitor_rule=name:^eDP-1$,width:2880,height:1800,refresh:60,x:0,y:0,scale:2,rr:0,vrr:0
+        monitor_rule=name:^eDP-2$,width:2880,height:1800,refresh:60,x:0,y:0,scale:2,rr:0,vrr:0
+      '';
+
+  # Face authentication (Gaze): sudo, polkit and the DMS lock screen.
   services.face-auth = {
     enable = true;
     irCamera = "usb:3277:0060";
     greeter = true; # dms-greeter face login + gnome-keyring unlock (run `gaze keyring` once)
   };
 
-  virtualisation.docker.enable = true;
-  networking.nftables.enable = true;
-  programs.virt-manager.enable = true;
-  virtualisation.libvirtd.enable = true;
-  virtualisation.incus.enable = true;
-  virtualisation.incus.ui.enable = true;
-  networking.firewall.trustedInterfaces = [ "incusbr0" ];
-  virtualisation.spiceUSBRedirection.enable = true;
+  virtualisation.workstation.enable = true;
 
-  # Key-only SSH (openFirewall opens TCP 22). Add public keys via
-  # users.users.<name>.openssh.authorizedKeys.keys or ~/.ssh/authorized_keys.
-  services.openssh = {
+  services.tailscale.enable = true; # https://zephyrus.tailc4d4bc.ts.net
+  services.nix-share = {
+    cache.enable = true;
+    builder.hosts.legion = { };
+  };
+  services.local-ai = {
     enable = true;
-    settings = {
-      PasswordAuthentication = false;
-      KbdInteractiveAuthentication = false;
-      PermitRootLogin = "no";
-    };
+    imageGen.enable = true;
   };
 
   networking.vpn.hs-fulda = {
@@ -218,18 +142,5 @@
       "10.248.0.9/19"
       "2001:638:301:f820::9/64"
     ];
-  };
-
-  services.avahi.enable = true;
-  # Forcefully nullify the legacy options to stop upstream modules from triggering the warnings
-  services.avahi.publish.enable = null;
-  services.avahi.publish.userServices = null;
-  services.avahi.settings = {
-    # Explicitly declare settings using the modern syntax to override the legacy defaults
-    publish = {
-      disable-publishing = false;
-      publish-addresses = true;
-      disable-user-service-publishing = false;
-    };
   };
 }

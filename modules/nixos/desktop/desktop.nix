@@ -327,6 +327,39 @@ in
       dmsSettings
       dmsPluginSettings
     ];
+    services.xserver.enable = lib.mkDefault true;
+
+    # Shared monitor presets; hosts override positions (e.g. zephyrus places
+    # lg-ultrafine to the left of its internal panel) or add their own.
+    services.desktop.monitors = {
+      lg-ultrafine = {
+        match = {
+          make = lib.mkDefault "LG Electronics";
+          model = lib.mkDefault "LG ULTRAFINE";
+        };
+        settings = {
+          width = lib.mkDefault 3840;
+          height = lib.mkDefault 2160;
+          refresh = lib.mkDefault "144.05";
+          x = lib.mkDefault 0;
+          y = lib.mkDefault 0;
+          scale = lib.mkDefault 2;
+        };
+      };
+      tcl-tv = {
+        match = {
+          make = lib.mkDefault "TCL Corporation";
+          model = lib.mkDefault "Beyond TV";
+        };
+        settings = {
+          width = lib.mkDefault 3840;
+          height = lib.mkDefault 2160;
+          refresh = lib.mkDefault 60;
+          scale = lib.mkDefault 2;
+        };
+      };
+    };
+
     services.desktop.dms = {
       settings = {
         # mango monitor rules (services.desktop.monitors) match by model.

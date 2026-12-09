@@ -1,13 +1,11 @@
 # Lenovo Legion Tower 7i: i7-13700KF (no iGPU), RTX 4080, 64 GB.
 # NixOS on the 2TB Samsung PM9A1 (managed by disko), Windows on the 4TB Fanxiang.
 {
-  pkgs,
   inputs,
   ...
 }:
 {
   imports = [
-    ./users.nix
     ./sunshine.nix
 
     inputs.disko.nixosModules.disko
@@ -19,20 +17,15 @@
     inputs.nixos-hardware.nixosModules.common-cpu-intel-cpu-only
   ];
 
-  boot.kernelParams = [
-    "kvm.enable_virt_at_load=0"
-  ];
-
-  services.printing.enable = true;
-  services.fwupd.enable = true;
-  networking.wireguard.enable = true;
-  networking.networkmanager.enable = true;
-  networking.networkmanager.plugins = with pkgs; [
-    networkmanager-openconnect
-  ];
-
   # The disk was installed as zephyrus with 26.11; don't bump.
   system.stateVersion = "26.11";
+
+  boot.kernelParams = [ "kvm.enable_virt_at_load=0" ];
+  boot.silent.enable = true;
+  # Windows shares this ESP, so systemd-boot lists it on its own.
+  boot.loader.systemd-boot.enable = true;
+  # Show the boot menu long enough to pick Windows.
+  boot.loader.timeout = 10;
 
   host = {
     enable = true;
@@ -42,31 +35,29 @@
   programs.shell.enable = true;
   programs.workstation.enable = true;
   programs.dev.enable = true;
-
-  services.xserver.xkb.layout = "us";
-  time.timeZone = null;
-  services.automatic-timezoned.enable = true;
+  programs.onepassword.enable = true;
 
   hardware.audio.enable = true;
   hardware.bluetooth.enable = true;
   hardware.gpu.nvidia.enable = true;
-  # legion-lights toggle; sleeps in s2idle while lit (modules/nixos/legion-lights.nix)
+  # legion-lights toggle; sleeps in s2idle while lit (modules/nixos/hardware/legion-lights.nix)
   hardware.legion-lights = {
     enable = true;
     sleepWithLights = true;
   };
-  programs.onepassword.enable = true;
-  programs.gaming.enable = true;
-  # Windows on the 4TB Fanxiang NVMe (modules/nixos/windows.nix): mount privately
+
+  services.desktop.enable = true;
+  virtualisation.workstation.enable = true;
+
+  # Windows on the 4TB Fanxiang NVMe (modules/nixos/storage/windows.nix): mount privately
   # and bind-mount C:\Shared to /mnt/shared so Windows system dirs stay hidden.
   storage.windows.mounts.ntfs.windows = {
     device = "/dev/disk/by-uuid/1A0AB3AA0AB380F5";
     mountPoint = "/mnt/.windows";
     binds."/mnt/shared" = "Shared";
   };
-  # Games and their Steam settings (modules/nixos/games.nix), by Steam App ID
-  # (store page URL). Shared with Windows through Proton unless library =
-  # "local" (anti-cheat, Proton trouble).
+
+  programs.gaming.enable = true;
   programs.games = {
     enable = true;
     sharedLibrary = "/mnt/shared/Games/SteamLibrary";
@@ -94,6 +85,7 @@
       env.MANGOHUD = "0";
     };
   };
+
   # The RTX 4080's DisplayPort audio: its profiles offer one port at a time,
   # so the PS VR2 (port 2, hw:1,7) never showed up next to the LG UltraFine
   # (port 1, hw:1,3). Pro Audio has all ports; named, the unused ones hidden.
@@ -118,13 +110,14 @@
       actions.update-props."node.disabled" = true;
     }
   ];
-  # PS VR2 on Sony's PC adapter, on the RTX 4080's DisplayPort (modules/nixos/vr).
+
+  # PS VR2 on Sony's PC adapter, on the RTX 4080's DisplayPort (modules/nixos/gaming/vr).
   programs.vr.enable = true;
   programs.vr.psvr2.enable = true; # drivers: driverkit (default), ignition, monado (psvr2-driver)
-  services.tailscale.enable = true;
-  services.tailscale.tailnetDomain = "tailc4d4bc.ts.net"; # https://legion.tailc4d4bc.ts.net
+
+  services.tailscale.enable = true; # https://legion.tailc4d4bc.ts.net
   # Serves its store to the other machines and builds for them
-  # (modules/common/nix-share.nix).
+  # (modules/common/services/nix-share.nix).
   services.nix-share = {
     cache.enable = true;
     builder.serve = {
@@ -140,15 +133,9 @@
   services.local-ai = {
     enable = true;
     imageGen.enable = true;
-    machines = [
-      "legion"
-      "zephyrus"
-      "macbook-pro"
-    ];
   };
 
-  # Remote desktops for others on the GPU (modules/nixos/remote-desktop).
-  # desktops.gnome.enable would add GNOME, but swaps dms-greeter for GDM.
+  # Remote desktops for others on the GPU (modules/nixos/desktop/remote-desktop).
   services.remote-desktop = {
     enable = true;
     users = {
@@ -159,57 +146,7 @@
       maira.priority = 100;
     };
     guacamole.enable = true;
-    # No gateway: clients only log in to it with NTLM, which needs a second,
-    # plain-text password per user (see gateway.enable). Outside the tailnet,
-    # the browser (guacamole) it is.
   };
-
-  boot.silent.enable = true;
-  # Windows shares this ESP, so systemd-boot lists it on its own.
-  boot.loader.systemd-boot.enable = true;
-  # Show the boot menu long enough to pick Windows.
-  boot.loader.timeout = 10;
-
-  services.xserver.enable = true;
-  services.desktop.enable = true;
-  services.desktop.monitors = {
-    lg-ultrafine = {
-      match = {
-        make = "LG Electronics";
-        model = "LG ULTRAFINE";
-      };
-      settings = {
-        width = 3840;
-        height = 2160;
-        refresh = "144.05";
-        x = 0;
-        y = 0;
-        scale = 2;
-      };
-    };
-    # No position yet: mango places it next to the others.
-    tcl-tv = {
-      match = {
-        make = "TCL Corporation";
-        model = "Beyond TV";
-      };
-      settings = {
-        width = 3840;
-        height = 2160;
-        refresh = 60;
-        scale = 2;
-      };
-    };
-  };
-
-  virtualisation.docker.enable = true;
-  networking.nftables.enable = true;
-  programs.virt-manager.enable = true;
-  virtualisation.libvirtd.enable = true;
-  virtualisation.incus.enable = true;
-  virtualisation.incus.ui.enable = true;
-  networking.firewall.trustedInterfaces = [ "incusbr0" ];
-  virtualisation.spiceUSBRedirection.enable = true;
 
   # Previews of the blog's draft PRs, built by chronicle (users/mirza/linux.nix)
   # and served tailnet-only at https://legion.<tailnet>/blog-preview/.
@@ -223,24 +160,6 @@
     }
   '';
 
-  services.openssh = {
-    enable = true;
-    settings = {
-      PasswordAuthentication = false;
-      KbdInteractiveAuthentication = false;
-      PermitRootLogin = "no";
-    };
-  };
-
   # hs-fulda-vpn stays on zephyrus: one WireGuard address/key can't be up on
   # two machines at once.
-
-  services.avahi.enable = true;
-  services.avahi.publish.enable = null;
-  services.avahi.publish.userServices = null;
-  services.avahi.settings.publish = {
-    disable-publishing = false;
-    publish-addresses = true;
-    disable-user-service-publishing = false;
-  };
 }

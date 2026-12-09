@@ -47,6 +47,8 @@ in
       boot.kernelPackages = pkgs.cachyosKernels.linuxPackages-cachyos-latest-zen4.extend pkgs.kernelModules;
 
       services.asusd.enable = true;
+      services.fprintd.enable = lib.mkDefault true;
+      services.hardware.bolt.enable = lib.mkDefault true;
 
       # Let the input group set Fn-lock without sudo (fn_lock comes from
       # hid-asus-fnlock and exists once the driver has bound).
