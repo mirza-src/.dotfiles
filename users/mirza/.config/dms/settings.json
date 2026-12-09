@@ -272,5 +272,13 @@
       ]
     }
   ],
+  "dockPins": {
+    "dock": [
+      "firefox",
+      "dev.zed.Zed",
+      "kitty",
+      "steam"
+    ]
+  },
   "reduceMotion": false
 }

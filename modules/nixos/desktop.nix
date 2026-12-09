@@ -42,6 +42,9 @@ let
       # Host defaults in /etc/xdg/dms, deep-merged under the user's settings
       # (modules.desktop.dms).
       patch -d $out/share/quickshell/dms -p1 < ${../../patches/dms-system-settings.patch}
+      # Store dockPins in settings.json instead of session.json so pinned dock
+      # apps can be tracked in dotfiles alongside dockConfigs.
+      patch -d $out/share/quickshell/dms -p1 < ${../../patches/dms-dock-pins-in-settings.patch}
     '';
   });
   dmsPlugins = inputs.dms-plugin-registry.packages.${system};
