@@ -92,7 +92,7 @@ in
           wants = [ "network-online.target" ];
           after = [ "network-online.target" ];
           serviceConfig = {
-            Type = "oneshot";
+            Type = "exec"; # don't block multi-user.target / graphical.target while downloading
             RemainAfterExit = true; # so a changed catalog re-runs it on switch
             ExecStart = cfg.pullCommand;
             Restart = "on-failure";
