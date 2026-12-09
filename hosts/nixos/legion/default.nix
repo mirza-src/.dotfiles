@@ -1,5 +1,5 @@
 # Lenovo Legion Tower 7i: i7-13700KF (no iGPU), RTX 4080, 64 GB.
-# NixOS on the 4TB NVMe (moved over from zephyrus), Windows on the 2TB.
+# NixOS on the 2TB Samsung PM9A1 (managed by disko), Windows on the 4TB Fanxiang.
 {
   pkgs,
   inputs,
@@ -11,6 +11,8 @@
     ./users.nix
     ./sunshine.nix
 
+    inputs.disko.nixosModules.disko
+    ./disko.nix
     ./hardware-configuration.nix
 
     inputs.nixos-hardware.nixosModules.common-pc
@@ -20,15 +22,6 @@
 
   boot.kernelParams = [
     "kvm.enable_virt_at_load=0"
-  ];
-
-  # Swap file (no hibernation here: modules.windows.shares). The same file zephyrus
-  # used on this disk, so it isn't recreated.
-  swapDevices = [
-    {
-      device = "/swap/swapfile";
-      size = 40 * 1024; # MiB
-    }
   ];
 
   services.printing.enable = true;
@@ -67,13 +60,12 @@
   };
   modules.onepassword.enable = true;
   modules.gaming.enable = true;
-  # Windows on the other NVMe (modules/nixos/windows.nix).
-  modules.windows = {
-    mounts.ntfs.windows.device = "/dev/disk/by-uuid/5CB0D388B0D366D4"; # /mnt/windows
-    shares.btrfs.shared = {
-      device = "/dev/disk/by-uuid/0b6fb315-7bb0-4d45-8283-87633dcb0a75"; # the system filesystem
-      subvolumeId = 264; # @shared at /mnt/shared (`btrfs subvolume list /`)
-    };
+  # Windows on the 4TB Fanxiang NVMe (modules/nixos/windows.nix): mount privately
+  # and bind-mount C:\Shared to /mnt/shared so Windows system dirs stay hidden.
+  modules.windows.mounts.ntfs.windows = {
+    device = "/dev/disk/by-uuid/1A0AB3AA0AB380F5";
+    mountPoint = "/mnt/.windows";
+    binds."/mnt/shared" = "Shared";
   };
   # Games and their Steam settings (modules/nixos/games.nix), by Steam App ID
   # (store page URL). Shared with Windows through Proton unless library =

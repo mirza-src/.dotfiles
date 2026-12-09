@@ -28,6 +28,10 @@ rec {
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.pre-commit.follows = "devenv/git-hooks";
     };
+    disko = {
+      url = "github:nix-community/disko";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
     mangowm = {
       url = "github:mangowm/mango";
       inputs.nixpkgs.follows = "nixpkgs";

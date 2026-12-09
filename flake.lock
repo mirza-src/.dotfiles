@@ -54,11 +54,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796646822,
-        "narHash": "sha256-V+tUlj3lgesknQqQQjU9a3/QCWK/iKPxPd0YLYYHxuU=",
+        "lastModified": 1796689307,
+        "narHash": "sha256-l59+OA8eApiN29jpZMFXUikQMZnYfwqAvJhqwHLZH1k=",
         "owner": "mirza-src",
         "repo": "chronicle",
-        "rev": "e72a7b42345ee64d56fcd49c01ae9aee83390c29",
+        "rev": "4716bbd168ed582247c654f2ff2c415f5617c8b0",
         "type": "github"
       },
       "original": {
@@ -275,6 +275,26 @@
       "original": {
         "type": "file",
         "url": "file:///dev/null"
+      }
+    },
+    "disko": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1796676218,
+        "narHash": "sha256-EyuYIgWgkbFl8xgHlIFr/5bZLhodge8AYVWKnc/bGm8=",
+        "owner": "nix-community",
+        "repo": "disko",
+        "rev": "4c5311618475463ea759d4a6f8db95e135e665e4",
+        "type": "github"
+      },
+      "original": {
+        "owner": "nix-community",
+        "repo": "disko",
+        "type": "github"
       }
     },
     "dms-plugin-registry": {
@@ -875,6 +895,7 @@
         "deploy-rs": "deploy-rs",
         "devenv": "devenv",
         "devenv-root": "devenv-root",
+        "disko": "disko",
         "dms-plugin-registry": "dms-plugin-registry",
         "gaze": "gaze",
         "giantswarm": "giantswarm",
