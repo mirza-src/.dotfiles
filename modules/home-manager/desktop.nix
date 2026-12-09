@@ -42,15 +42,6 @@ in
           "secrets"
         ];
 
-        # DankChat (plugin from the host): desktop entry and WhatsApp
-        # background sync units.
-        xdg.dataFile."applications/dankchat.desktop".source =
-          "${pkgs.dms-plugins.dankChat}/share/applications/dankchat.desktop";
-        xdg.configFile."systemd/user/dankchat-whatsapp.service".source =
-          "${pkgs.dms-plugins.dankChat}/share/systemd/user/dankchat-whatsapp.service";
-        xdg.configFile."systemd/user/dankchat-whatsapp@.service".source =
-          "${pkgs.dms-plugins.dankChat}/share/systemd/user/dankchat-whatsapp@.service";
-
         # AirDrop (plugin from the host), everything `omdrop setup` would do:
         # - CLI in ~/.local/bin (the plugin looks there first)
         # - receiver unit, linked as a file rather than systemd.user.services:

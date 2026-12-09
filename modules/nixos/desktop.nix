@@ -292,20 +292,10 @@ in
         dankKDEConnect.enable = true; # Phone Connect (programs.kdeconnect below)
         aiOverviewControl.enable = true; # Claude limits
         dmsThemeSync.enable = true; # apply DMS theme to GTK/Qt/KDE/fontconfig
-        bitwarden = {
-          enable = true; # Bitwarden Dankbar (bitwarden-cli)
-          # Rust vault/unlock-key/ssh-agent helpers built in Nix (upstream
-          # builds them in the plugin dir at runtime).
-          src = lib.mkForce pkgs.dms-plugins.bitwarden;
-        };
         cast.enable = true; # cast-helper from pkgs/
         dankTranslate.enable = true;
         developerUtilities.enable = true;
         nixPackageRunner.enable = true;
-        dankChat = {
-          enable = true;
-          src = lib.mkForce pkgs.dms-plugins.dankChat; # Nix Python env + wacli, no runtime setup
-        };
         dmsAirDrop = {
           enable = true; # omdrop + omdrop-owl from pkgs/
           # The backend runs as a bare `python3` from the shell's PATH, and
@@ -339,9 +329,23 @@ in
         launchPrefix = "app2unit";
         cursorSettings.theme = "Adwaita"; # the greeter's (size 24 is the default)
       };
-      pluginSettings = lib.mapAttrs (_: _: { enabled = lib.mkDefault true; }) (
-        lib.filterAttrs (_: plugin: plugin.enable) config.programs.dank-material-shell.plugins
-      );
+      pluginSettings = lib.mkMerge [
+        (lib.mapAttrs (_: _: { enabled = lib.mkDefault true; }) (
+          lib.filterAttrs (_: plugin: plugin.enable) config.programs.dank-material-shell.plugins
+        ))
+        {
+          aiOverviewControl = {
+            providerSelection = lib.mkDefault "claude,antigravity,copilot";
+            pillShowNames = lib.mkDefault false;
+          };
+          cast = {
+            pillOnlyWhileCasting = lib.mkDefault true;
+          };
+          gitmojiLauncher = {
+            noTrigger = lib.mkDefault true;
+          };
+        }
+      ];
     };
     # The DMS NixOS module defaults power-profiles-daemon on; with TLP its
     # `pd` option provides the same D-Bus interface, and the two conflict.
@@ -361,11 +365,10 @@ in
       imagemagick # quickCapture
       img2pdf # quickCapture
       zbar # quickCapture
-      ffmpeg # quickCapture, dankChat
+      ffmpeg # quickCapture
       libsecret # aiOverviewControl (secret-tool)
       sqlite # aiOverviewControl
       cast-helper # cast
-      libnotify # bitwarden: notify-send
       omdrop-owl # dmsAirDrop radio helper; installs its polkit action
       # dmsAirDrop: only omdrop's link handler desktop entry + MIME type (not
       # its helper scripts, which would land on PATH)

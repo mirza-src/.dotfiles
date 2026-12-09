@@ -44,10 +44,8 @@
         "systemTray",
         "idleInhibitor",
         "clipboard",
-        "bitwarden",
         "developerUtilities",
         "dmsAirDrop",
-        "dankChat",
         "aiOverviewControl",
         {
           "id": "sysmon",

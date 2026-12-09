@@ -1,40 +1,10 @@
 {
-  "aiOverviewControl": {
-    "providerSelection": "claude,ollama",
-    "pillMode": "auto",
-    "pillShowNames": false
-  },
-  "cast": {
-    "audioTarget": "tv",
-    "pillOnlyWhileCasting": true
-  },
-  "dankChat": {
-    "accountPreferences": {
-      "whatsapp": {
-        "syncRead": true
-      }
-    },
-    "telegramEnabled": false
-  },
   "dankKDEConnect": {
-    "selectedDeviceId": ""
-  },
-  "dmsAirDrop": {
-    "iconOnly": true
+    "selectedDeviceId": "0ccdddb9f29f4f2c87099d924b14014f"
   },
   "dmsThemeSync": {
     "folderColorBaseThemeDark": "",
     "folderColorBaseThemeLight": "",
     "folderColorBaseTheme": ""
-  },
-  "gitmojiLauncher": {
-    "noTrigger": true
-  },
-  "rogControl": {
-    "collapsed": {
-      "This laptop": false,
-      "CPU energy preference": false,
-      "NVIDIA": false
-    }
   }
 }
