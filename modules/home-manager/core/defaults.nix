@@ -61,8 +61,16 @@ in
     (lib.mkIf cfg.enable {
       home.username = lib.mkDefault username;
       home.homeDirectory = lib.mkDefault (if isDarwin then "/Users/${username}" else "/home/${username}");
-      # Same Nix as the system: Lix on macOS (modules/darwin/defaults.nix).
+      # Same Nix as the system: Lix on macOS (modules/darwin/core/defaults.nix).
       nix.package = lib.mkDefault (if isDarwin then pkgs.lix else pkgs.nix);
+      programs.home-manager.enable = lib.mkDefault true;
+
+      # ~/Documents, ~/Downloads, ~/Pictures, ... (user-dirs.dirs), created when
+      # missing, e.g. on a fresh install.
+      xdg.userDirs = lib.mkIf (!isDarwin) {
+        enable = lib.mkDefault true;
+        createDirectories = lib.mkDefault true;
+      };
     })
   ];
 }

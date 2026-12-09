@@ -67,5 +67,14 @@ in
       enable = true;
       settings = fromTOML (builtins.readFile ./.config/starship.toml);
     };
+
+    # Go's workspace (installed tools, module cache) out of sight instead of
+    # ~/go. The go package itself comes from the host (programs.dev).
+    programs.go = {
+      enable = lib.mkDefault true;
+      package = lib.mkDefault null;
+      env.GOPATH = lib.mkDefault "${config.xdg.dataHome}/go";
+    };
+    home.sessionPath = [ "${config.xdg.dataHome}/go/bin" ];
   };
 }

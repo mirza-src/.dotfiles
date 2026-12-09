@@ -366,7 +366,12 @@ in
 
     devices = mkOption {
       type = types.attrsOf types.str;
-      default = { };
+      # `syncthing device-id` on each machine.
+      default = {
+        legion = "53K6PDQ-2LS5K3P-F5CRUBU-DDKRQLX-AWSYUPU-GMFNQLP-HDKWTPC-TWWYGA3";
+        zephyrus = "KISVEKP-LYY6NDI-YMM366Y-KA3DMTB-K6MXXBW-VPPOSNX-RQOTLZN-JDIXRAP";
+        macbook-pro = "66XACGN-E62CAJN-QU5I76G-ZDBCPMU-OUHKYBL-XQ5ZYOX-O6CGOYW-2KL2OQX";
+      };
       example = {
         legion = "ABCDEFG-...";
       };
@@ -378,7 +383,54 @@ in
     };
 
     folders = mkOption {
-      default = { };
+      default = {
+        src.path = "src";
+        dotfiles.path = ".dotfiles"; # uncommitted work follows you
+        documents.path = "Documents";
+
+        # Sessions (projects/), memory, history, plugins and settings sync, so
+        # `claude --resume` picks up a session from the other machine.
+        claude = {
+          path = ".claude";
+          ignores = [
+            "/.credentials.json" # OAuth tokens rotate: log in on each machine
+            "/backups" # of ~/.claude.json, which is rewritten by every instance
+            "/profile.json" # profile-switch link into this host's store
+            "/sessions" # live session PIDs
+            "/session-env"
+            "/shell-snapshots"
+            "/ide"
+            "/daemon*"
+            "/jobs"
+            "/cache"
+            "/paste-cache"
+            "/telemetry"
+            "/policy-limits*" # fetched and signed per machine
+            "/remote-settings*"
+            "/.last-cleanup"
+          ];
+        };
+
+        # Antigravity's conversations, brain and settings; its live database
+        # and daemon state stay per machine.
+        antigravity = {
+          path = ".gemini";
+          ignores = [
+            "/antigravity-cli/conversation_summaries.db*"
+            "/antigravity-cli/jetski_state.pbtxt"
+            "/antigravity-cli/installation_id"
+            "/antigravity-cli/daemon"
+            "/antigravity-cli/presence"
+            "/antigravity-cli/persistent_terminals"
+            "/antigravity-cli/cache"
+            "/antigravity-cli/bin"
+            "/antigravity-cli/builtin"
+            "/antigravity-cli/log"
+            "/antigravity-cli/crashes"
+            "/antigravity-cli/cli.log"
+          ];
+        };
+      };
       example = {
         src.path = "src";
         documents = {
@@ -440,7 +492,17 @@ in
 
     alwaysSync = mkOption {
       type = types.listOf types.str;
-      default = [ ];
+      default = [
+        ".claude/settings.local.json"
+        ".env"
+        ".env.*"
+        "*.tfstate"
+        "*.tfstate.backup"
+        "*.tfvars"
+        # flatcar/scripts keeps its agent plans out of git (.git/info/exclude)
+        "/src/giantswarm/flatcar/scripts/docs/agents"
+        "/src/giantswarm/flatcar/scripts/GLOSSARY.md"
+      ];
       example = [
         ".env"
         "/src/project/.scratch"

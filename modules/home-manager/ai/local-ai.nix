@@ -112,6 +112,11 @@ let
   };
 in
 {
+  imports = [
+    inputs.chronicle.homeManagerModules.default
+    inputs.agentsync.homeManagerModules.default
+  ];
+
   options.programs.local-ai = {
     enable = mkEnableOption "the claude cloud/local profiles, OpenCode and Matt Pocock's skills";
 
@@ -137,63 +142,111 @@ in
     };
   };
 
-  config = mkIf cfg.enable {
-    home.packages = [ pkgs.jq ]; # status line
+  config = mkIf cfg.enable (
+    lib.mkMerge [
+      {
+        home.packages = [ pkgs.jq ]; # status line
 
-    xdg.configFile = lib.mapAttrs' (
-      name: file: lib.nameValuePair "claude-profiles/${name}.json" { source = file; }
-    ) profiles;
+        xdg.configFile = lib.mapAttrs' (
+          name: file: lib.nameValuePair "claude-profiles/${name}.json" { source = file; }
+        ) profiles;
 
-    programs.profile-switch = {
-      enable = true;
-      switches.claude = {
-        link = profileLink;
-        # Stable paths home-manager keeps pointing at the current generation:
-        # a link straight into the store breaks once garbage collection
-        # removes an old generation, and long-running programs (chronicle's
-        # drafter) would start claude with a missing settings file.
-        options = lib.mapAttrs (name: _: "${config.xdg.configHome}/claude-profiles/${name}.json") profiles;
-        default = "cloud";
-        env = "CLAUDE_PROFILE";
-      };
-    };
-
-    programs.claude-code = {
-      package = claude;
-      # Merge into the writable settings.json, so /model, /config etc. can
-      # still save there.
-      mutableSettings = true;
-      settings.statusLine = {
-        type = "command";
-        command = statusLine;
-        refreshInterval = 60; # reset countdowns move while idle
-      };
-      # Personal skills (plain /grill-me etc.), the same set as OpenCode.
-      skills = publishedSkills;
-    };
-
-    programs.opencode = {
-      enable = true;
-      settings = {
-        model = "local/${cfg.model}";
-        small_model = "local/${cfg.model}"; # same model: no reload for titles
-        # The Anthropic API, like Claude Code: passed through to llama-swap
-        # untranslated. The router's key is added by the proxy.
-        provider.local = {
-          npm = "@ai-sdk/anthropic";
-          name = "Local";
-          options = {
-            baseURL = "${url}/v1";
-            apiKey = "local";
-          };
-          models = {
-            coder = localModel "Qwen3.6 35B-A3B" 16384;
-            flint = localModel "Recursive Flint" 16384;
-            small = localModel "Qwen3.5 9B" 8192;
+        programs.profile-switch = {
+          enable = true;
+          switches.claude = {
+            link = profileLink;
+            # Stable paths home-manager keeps pointing at the current generation:
+            # a link straight into the store breaks once garbage collection
+            # removes an old generation, and long-running programs (chronicle's
+            # drafter) would start claude with a missing settings file.
+            options = lib.mapAttrs (name: _: "${config.xdg.configHome}/claude-profiles/${name}.json") profiles;
+            default = "cloud";
+            env = "CLAUDE_PROFILE";
           };
         };
-      };
-      skills = publishedSkills;
-    };
-  };
+
+        programs.claude-code = {
+          enable = lib.mkDefault true;
+          package = claude;
+          # Merge into the writable settings.json, so /model, /config etc. can
+          # still save there.
+          mutableSettings = lib.mkDefault true;
+          settings = {
+            attribution = {
+              commit = lib.mkDefault "";
+              pr = lib.mkDefault "";
+            };
+            statusLine = {
+              type = "command";
+              command = statusLine;
+              refreshInterval = 60; # reset countdowns move while idle
+            };
+          };
+          # Personal skills (plain /grill-me etc.), the same set as OpenCode.
+          skills = publishedSkills;
+        };
+
+        programs.opencode = {
+          enable = lib.mkDefault true;
+          settings = {
+            model = "local/${cfg.model}";
+            small_model = "local/${cfg.model}"; # same model: no reload for titles
+            # The Anthropic API, like Claude Code: passed through to llama-swap
+            # untranslated. The router's key is added by the proxy.
+            provider.local = {
+              npm = "@ai-sdk/anthropic";
+              name = "Local";
+              options = {
+                baseURL = "${url}/v1";
+                apiKey = "local";
+              };
+              models = {
+                coder = localModel "Qwen3.6 35B-A3B" 16384;
+                flint = localModel "Recursive Flint" 16384;
+                small = localModel "Qwen3.5 9B" 8192;
+              };
+            };
+          };
+          skills = publishedSkills;
+        };
+
+        programs.chronicle.enable = lib.mkDefault true;
+
+        programs.antigravity-cli = {
+          enable = lib.mkDefault true;
+          mutableSettings = lib.mkDefault true;
+          # By name, not store path: ~/.gemini is synced between Linux and macOS
+          # (home-sync), whose store paths differ.
+          mcpServers.chronicle.command = lib.mkForce "chronicle";
+        };
+
+        programs.agentsync = {
+          enable = lib.mkDefault true;
+          hooks.enable = lib.mkDefault false;
+        };
+      }
+
+      (mkIf pkgs.stdenv.hostPlatform.isLinux {
+        programs.chronicle = {
+          collector = {
+            enable = lib.mkDefault true;
+            host = lib.mkDefault "legion";
+          };
+          settings = {
+            maxOpenDrafts = lib.mkDefault 0;
+            agent = {
+              kind = lib.mkDefault "agy";
+              model = lib.mkDefault "gemini-4-neon-medium";
+            };
+            previewDir = lib.mkDefault "/var/lib/blog-preview";
+            previewURL = lib.mkDefault "https://legion.tailc4d4bc.ts.net/blog-preview";
+            denylist = lib.mkDefault [ ];
+          };
+        };
+
+        programs.agentsync.daemon.enable = lib.mkDefault true;
+        systemd.user.services.agentsync.Unit.ConditionHost = lib.mkDefault "legion";
+      })
+    ]
+  );
 }
