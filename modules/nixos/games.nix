@@ -70,27 +70,21 @@ in
       user: "steam-library-sync@${user.name}.service"
     ) normalUsers;
 
-    # Keep Proton compatdata on Linux (NTFS breaks Wine/Proton symlinks and
-    # colons), group-writable by `users` so all local users share prefixes.
-    # Bind-mounted rather than symlinked: Steam Cloud rejects symlinks that
-    # resolve outside the library folder.
-    systemd.tmpfiles.rules = lib.optionals (cfg.sharedLibrary != null) [
-      "d /var/lib/steam 0755 root root -"
-      "d /var/lib/steam/compatdata 2775 root users -"
-      "a+ /var/lib/steam/compatdata - - - - default:group:users:rwx,group:users:rwx"
+    # Keep Proton compatdata per-user on Linux (NTFS breaks Wine/Proton symlinks
+    # and colons, Wine requires prefix UID == caller UID, and flat save folders
+    # would collide across users). Bind-mounted inside each user's Steam bwrap
+    # sandbox rather than symlinked: Steam Cloud rejects symlinks that resolve
+    # outside the library folder.
+    modules.gaming.steamPreBwrapCmds = lib.mkIf (cfg.sharedLibrary != null) ''
+      mkdir -p "$HOME/.local/share/Steam/steamapps/compatdata"
+      if [ -d ${lib.escapeShellArg "${cfg.sharedLibrary}/steamapps"} ]; then
+        mkdir -p ${lib.escapeShellArg "${cfg.sharedLibrary}/steamapps/compatdata"}
+      fi
+    '';
+    modules.gaming.steamBwrapArgs = lib.optionals (cfg.sharedLibrary != null) [
+      "--bind-try"
+      "\"\$HOME/.local/share/Steam/steamapps/compatdata\""
+      (lib.escapeShellArg "${cfg.sharedLibrary}/steamapps/compatdata")
     ];
-    fileSystems = lib.optionalAttrs (cfg.sharedLibrary != null) {
-      "${cfg.sharedLibrary}/steamapps/compatdata" = {
-        device = "/var/lib/steam/compatdata";
-        fsType = "none";
-        options = [
-          "bind"
-          "nofail"
-          "X-mount.mkdir"
-          "x-systemd.requires-mounts-for=${cfg.sharedLibrary}"
-          "x-systemd.automount"
-        ];
-      };
-    };
   };
 }

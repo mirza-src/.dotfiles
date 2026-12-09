@@ -28,6 +28,18 @@ in
         extraProfile), e.g. exports every game inherits.
       '';
     };
+
+    steamPreBwrapCmds = lib.mkOption {
+      type = lib.types.lines;
+      default = "";
+      description = "Shell lines run before Steam's bwrap sandbox starts.";
+    };
+
+    steamBwrapArgs = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      description = "Extra arguments passed to Steam's bwrap sandbox.";
+    };
   };
 
   config = mkIf cfg.enable {
@@ -45,6 +57,8 @@ in
         # desktop view stays green under a Wayland compositor.
         extraArgs = "-pipewire";
         extraProfile = cfg.steamProfile;
+        extraPreBwrapCmds = cfg.steamPreBwrapCmds;
+        extraBwrapArgs = cfg.steamBwrapArgs;
         extraPkgs =
           pkgs: with pkgs; [
             gamescope
