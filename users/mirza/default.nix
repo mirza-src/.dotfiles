@@ -55,7 +55,15 @@
   # nudges` or by asking any agent.
   programs.chronicle.enable = true;
 
-  programs.antigravity-cli.enable = true;
+  programs.antigravity-cli = {
+    enable = true;
+    # Merge MCP config into writable ~/.gemini/config/mcp_config.json (like
+    # programs.claude-code does for ~/.claude/settings.json).
+    mutableSettings = true;
+    # By name, not store path: ~/.gemini is synced between Linux and macOS
+    # (home-sync), whose store paths differ.
+    mcpServers.chronicle.command = lib.mkForce "chronicle";
+  };
 
   # agentsync CLI and shell completions on every machine; the background
   # daemon runs on legion only (linux.nix). Hooks stay off because native
