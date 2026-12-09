@@ -1,4 +1,9 @@
 {
+  "telemetry": {
+    "diagnostics": false,
+    "metrics": false,
+    "anthropic_retention": false
+  },
   "agent": {
     "default_model": {
       "provider": "openai-subscribed",
