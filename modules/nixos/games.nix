@@ -72,29 +72,24 @@ in
 
     # Keep Proton compatdata on Linux (NTFS breaks Wine/Proton symlinks and
     # colons), group-writable by `users` so all local users share prefixes.
+    # Bind-mounted rather than symlinked: Steam Cloud rejects symlinks that
+    # resolve outside the library folder.
     systemd.tmpfiles.rules = lib.optionals (cfg.sharedLibrary != null) [
       "d /var/lib/steam 0755 root root -"
       "d /var/lib/steam/compatdata 2775 root users -"
       "a+ /var/lib/steam/compatdata - - - - default:group:users:rwx,group:users:rwx"
     ];
-    systemd.services.steam-compatdata-link = lib.mkIf (cfg.sharedLibrary != null) {
-      description = "Symlink shared Steam library compatdata onto Linux";
-      wantedBy = [ "multi-user.target" ];
-      after = [ "systemd-tmpfiles-setup.service" ];
-      unitConfig.RequiresMountsFor = [ cfg.sharedLibrary ];
-      serviceConfig = {
-        Type = "oneshot";
-        RemainAfterExit = true;
-        ExecStart = pkgs.writeShellScript "steam-compatdata-link" ''
-          set -euo pipefail
-          steamapps=${lib.escapeShellArg "${cfg.sharedLibrary}/steamapps"}
-          link="$steamapps/compatdata"
-          [ -d "$steamapps" ] || exit 0
-          if [ -d "$link" ] && [ ! -L "$link" ]; then
-            rmdir "$link"
-          fi
-          ln -sfn /var/lib/steam/compatdata "$link"
-        '';
+    fileSystems = lib.optionalAttrs (cfg.sharedLibrary != null) {
+      "${cfg.sharedLibrary}/steamapps/compatdata" = {
+        device = "/var/lib/steam/compatdata";
+        fsType = "none";
+        options = [
+          "bind"
+          "nofail"
+          "X-mount.mkdir"
+          "x-systemd.requires-mounts-for=${cfg.sharedLibrary}"
+          "x-systemd.automount"
+        ];
       };
     };
   };
