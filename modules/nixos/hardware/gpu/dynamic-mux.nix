@@ -83,7 +83,7 @@ in
         _final: prev:
         let
           wlroots = prev.wlroots_0_20.overrideAttrs (old: {
-            patches = (old.patches or [ ]) ++ [ ../../../patches/wlroots-dynamic-primary.patch ];
+            patches = (old.patches or [ ]) ++ [ ../../../../patches/wlroots-dynamic-primary.patch ];
           });
           scenefx = (prev.scenefx.override { wlroots_0_20 = wlroots; }).overrideAttrs {
             version = "git-${inputs.mangowm.inputs.scenefx.shortRev or "dirty"}";
@@ -97,11 +97,11 @@ in
               inherit scenefx;
             }).overrideAttrs
               (old: {
-                patches = (old.patches or [ ]) ++ [ ../../../patches/mango-renderer-migration.patch ];
+                patches = (old.patches or [ ]) ++ [ ../../../../patches/mango-renderer-migration.patch ];
               });
           # Live-mux "ultimate" mode in cardwired (patch is against v0.12.3).
           cardwire = prev.cardwire.overrideAttrs (old: {
-            patches = (old.patches or [ ]) ++ [ ../../../patches/cardwire-ultimate.patch ];
+            patches = (old.patches or [ ]) ++ [ ../../../../patches/cardwire-ultimate.patch ];
           });
         }
       )

@@ -15,7 +15,7 @@ in
 {
   imports = [
     inputs.steam-config-nix.homeModules.default
-    ../steam-games.nix
+    ../../_shared/steam-games.nix
   ];
 
   config = lib.mkIf (cfg.enable && pkgs.stdenv.hostPlatform.isLinux) {

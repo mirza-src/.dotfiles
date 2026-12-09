@@ -87,7 +87,7 @@ in
     # host, so machines can reach each other (deploy-rs, nix-share).
     users.users.${cfg.primaryUser}.openssh.authorizedKeys.keyFiles =
       let
-        keys = ../../users/${cfg.primaryUser}/authorized_keys;
+        keys = ../../../users/${cfg.primaryUser}/authorized_keys;
       in
       lib.optional (builtins.pathExists keys) keys;
 

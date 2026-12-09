@@ -48,13 +48,13 @@ rec {
       inputs.flake-compat.follows = "devenv/flake-compat";
       inputs.git-hooks.follows = "devenv/git-hooks";
     };
-    # Steam config per game (compat tool, launch options), modules/steam-games.nix
+    # Steam config per game (compat tool, launch options), modules/_shared/steam-games.nix
     steam-config-nix = {
       url = "github:different-name/steam-config-nix";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.flake-parts.follows = "devenv/flake-parts";
     };
-    # Bleeding-edge XR packages (Monado from git), modules/nixos/vr
+    # Bleeding-edge XR packages (Monado from git), modules/nixos/gaming/vr
     nixpkgs-xr = {
       url = "github:nix-community/nixpkgs-xr";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -86,7 +86,7 @@ rec {
     };
 
     # Matt Pocock's agent skills (grill-me, to-spec, to-tickets, implement,
-    # ...) for Claude Code and OpenCode (modules/home-manager/local-ai).
+    # ...) for Claude Code and OpenCode (modules/home-manager/ai/local-ai.nix).
     mattpocock-skills = {
       url = "github:mattpocock/skills";
       flake = false;
@@ -106,7 +106,7 @@ rec {
     };
 
     # ComfyUI-GGUF: loads GGUF image/video models in ComfyUI (macOS can't
-    # run the fp8 ones; modules/common/local-ai.nix).
+    # run the fp8 ones; modules/common/services/local-ai.nix).
     comfyui-gguf = {
       url = "github:city96/ComfyUI-GGUF";
       flake = false;

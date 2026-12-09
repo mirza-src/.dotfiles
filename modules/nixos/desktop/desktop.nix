@@ -24,27 +24,27 @@ let
   # one-widget tweak doesn't dump every bar field into settings.json.
   dmsPackage = inputs.dank-material-shell.packages.${system}.dms-shell.overrideAttrs (old: {
     postInstall = (old.postInstall or "") + ''
-      patch -d $out/share/quickshell/dms -p1 < ${../../patches/dms-workspace-icons-hidpi.patch}
-      patch -d $out/share/quickshell/dms -p1 < ${../../patches/dms-bar-config-defaults.patch}
+      patch -d $out/share/quickshell/dms -p1 < ${../../../patches/dms-workspace-icons-hidpi.patch}
+      patch -d $out/share/quickshell/dms -p1 < ${../../../patches/dms-bar-config-defaults.patch}
       # Brightness follows the backlight of the lit panel (live display mux:
       # amdgpu_bl1 goes dark while the dGPU drives the panel via nvidia_0).
-      patch -d $out/share/quickshell/dms -p1 < ${../../patches/dms-brightness-follow-mux.patch}
+      patch -d $out/share/quickshell/dms -p1 < ${../../../patches/dms-brightness-follow-mux.patch}
       # Keep Awake with "stay awake with the lid closed" doesn't lock on lid
       # close (upstream locks, since the blocked suspend would have).
-      patch -d $out/share/quickshell/dms -p1 < ${../../patches/dms-no-lock-on-lid-keep-awake.patch}
+      patch -d $out/share/quickshell/dms -p1 < ${../../../patches/dms-no-lock-on-lid-keep-awake.patch}
       # With displayNameMode "model", mango monitor rules match make/model/serial
       # instead of the connector, as DMS already does for niri and Hyprland.
-      patch -d $out/share/quickshell/dms -p1 < ${../../patches/dms-mango-outputs-by-model.patch}
+      patch -d $out/share/quickshell/dms -p1 < ${../../../patches/dms-mango-outputs-by-model.patch}
       # The bar's battery widget drops the system battery without one
       # (desktops), like the rest of DMS's battery UI; upstream shows a plug
       # icon. Peripheral batteries still show.
-      patch -d $out/share/quickshell/dms -p1 < ${../../patches/dms-battery-widget-needs-battery.patch}
+      patch -d $out/share/quickshell/dms -p1 < ${../../../patches/dms-battery-widget-needs-battery.patch}
       # Host defaults in /etc/xdg/dms, deep-merged under the user's settings
       # (modules.desktop.dms).
-      patch -d $out/share/quickshell/dms -p1 < ${../../patches/dms-system-settings.patch}
+      patch -d $out/share/quickshell/dms -p1 < ${../../../patches/dms-system-settings.patch}
       # Store dockPins in settings.json instead of session.json so pinned dock
       # apps can be tracked in dotfiles alongside dockConfigs.
-      patch -d $out/share/quickshell/dms -p1 < ${../../patches/dms-dock-pins-in-settings.patch}
+      patch -d $out/share/quickshell/dms -p1 < ${../../../patches/dms-dock-pins-in-settings.patch}
     '';
   });
   dmsPlugins = inputs.dms-plugin-registry.packages.${system};
@@ -183,13 +183,13 @@ in
           }).overrideAttrs
             (old: {
               patches = (old.patches or [ ]) ++ [
-                ../../patches/mango-global-tags.patch
+                ../../../patches/mango-global-tags.patch
                 # Last matching monitor_rule wins (host defaults, then user
                 # overrides); make/model/serial match space-padded EDID values.
-                ../../patches/mango-monitor-rules.patch
+                ../../../patches/mango-monitor-rules.patch
                 # /etc/mango/config.conf loads first, then the user's (or -C)
                 # config on top, instead of only as a fallback.
-                ../../patches/mango-system-config.patch
+                ../../../patches/mango-system-config.patch
               ];
             });
       })

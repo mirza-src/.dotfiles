@@ -557,7 +557,7 @@ in
         # Upstream's fix (GUACAMOLE-2328, after nixpkgs' 2026-08-16 snapshot);
         # drop once nixpkgs has it.
         package = pkgs.guacamole-server.overrideAttrs (old: {
-          patches = (old.patches or [ ]) ++ [ ../../../patches/guacamole-server-gdi-post-connect.patch ];
+          patches = (old.patches or [ ]) ++ [ ../../../../patches/guacamole-server-gdi-post-connect.patch ];
         });
       };
       services.guacamole-client = {

@@ -15,7 +15,7 @@ in
 {
   imports = [
     inputs.steam-config-nix.nixosModules.default
-    ../steam-games.nix
+    ../../_shared/steam-games.nix
   ];
 
   options.modules.games.sharedLibrary = lib.mkOption {
