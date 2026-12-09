@@ -4,10 +4,10 @@
 # agent socket is registered per user in the giantswarm home-manager module.
 { lib, config, ... }:
 let
-  cfg = config.modules.onepassword;
+  cfg = config.programs.onepassword;
 in
 {
-  options.modules.onepassword.enable = lib.mkEnableOption "the 1Password app and CLI";
+  options.programs.onepassword.enable = lib.mkEnableOption "the 1Password app and CLI";
 
   config = lib.mkIf cfg.enable {
     programs._1password.enable = true;

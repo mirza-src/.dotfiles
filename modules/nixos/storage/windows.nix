@@ -10,10 +10,10 @@
   ...
 }:
 let
-  cfg = config.modules.windows;
+  cfg = config.storage.windows;
 in
 {
-  options.modules.windows = {
+  options.storage.windows = {
     mounts.ntfs = lib.mkOption {
       default = { };
       description = "Windows NTFS disks Linux mounts (writable by the users group).";

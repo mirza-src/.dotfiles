@@ -11,7 +11,7 @@ let
     mkOption
     types
     ;
-  cfg = config.modules.vr;
+  cfg = config.programs.vr;
   dk = cfg.psvr2.driverkit;
   build = pkgs.psvr2-monado.override { inherit (dk) handTracking; };
   handView = dk.handTracking && dk.handView != "off";
@@ -159,11 +159,11 @@ in
 # DriverKit's settings are its settings file's five keys (written per user
 # from the options below) and environment variables its launcher sets for
 # each start: here SteamVR's launch environment (steam-config-nix, when
-# modules.games manages Steam) and monado-service's. Its own launcher GUI,
+# programs.games manages Steam) and monado-service's. Its own launcher GUI,
 # builds, logs and recordings aren't used: Nix builds it, psvr2-doctor
 # checks the setup.
 {
-  options.modules.vr.psvr2.driverkit = {
+  options.programs.vr.psvr2.driverkit = {
     refreshRate = mkOption {
       type = types.enum [
         "89.91"
@@ -296,9 +296,9 @@ in
   config = mkIf (cfg.enable && cfg.psvr2.enable && lib.elem "driverkit" cfg.psvr2.drivers) (
     lib.mkMerge [
       {
-        modules.vr.monado.builds.driverkit = build;
+        programs.vr.monado.builds.driverkit = build;
 
-        modules.vr.psvr2.available.driverkit = {
+        programs.vr.psvr2.available.driverkit = {
           key = "monado_psvr2";
           plugin = build.steamvrPlugin;
           monado = "driverkit";
@@ -314,7 +314,7 @@ in
         };
 
         environment.systemPackages = [ userConfig ];
-        modules.vr.userJobs.psvr2-driverkit-config = {
+        programs.vr.userJobs.psvr2-driverkit-config = {
           description = "Write PSVR2-DriverKit's settings, hand tracking models and WayVR bindings";
           command = lib.getExe userConfig;
         };
@@ -324,7 +324,7 @@ in
         # driver manages itself per session (ovrn_provider.cpp
         # applyCompositorDefaults: async only with OVRN_ASYNC=1, Facet off as it
         # aborted the compositor on a user's PC). Harmless with the other drivers.
-        modules.vr.steamvrSettings = {
+        programs.vr.steamvrSettings = {
           # Room View with the full camera picture, the camera near the
           # play-area walls.
           camera = {
@@ -339,7 +339,7 @@ in
 
       # SteamVR's launch environment, where the driver inside vrserver reads
       # them.
-      (mkIf config.modules.games.enable {
+      (mkIf config.programs.games.enable {
         programs.steam.config.apps."250820".env =
           commonEnv
           // lib.optionalAttrs (dk.playAreaSize != null) {

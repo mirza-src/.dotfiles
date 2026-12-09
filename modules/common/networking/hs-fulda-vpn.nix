@@ -10,13 +10,13 @@
   ...
 }:
 let
-  cfg = config.modules.hs-fulda-vpn;
+  cfg = config.networking.vpn.hs-fulda;
   home = "${
     if pkgs.stdenv.hostPlatform.isDarwin then "/Users" else "/home"
-  }/${config.modules.defaults.primaryUser}";
+  }/${config.host.primaryUser}";
 in
 {
-  options.modules.hs-fulda-vpn = {
+  options.networking.vpn.hs-fulda = {
     enable = lib.mkEnableOption "the Hochschule Fulda WireGuard VPN (hs-fulda)";
 
     address = lib.mkOption {

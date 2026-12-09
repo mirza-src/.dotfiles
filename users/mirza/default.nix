@@ -20,10 +20,10 @@
   # the Home Manager release notes.
   home.stateVersion = "26.11";
 
-  modules.defaults.enable = true;
-  modules.kubernetes.enable = true;
-  modules.vpn.enable = true;
-  modules.shell.enable = true; # zsh, tmux, neovim, direnv, fzf, starship
+  home.defaults.enable = true;
+  programs.kubernetes.enable = true;
+  programs.vpn.enable = true;
+  programs.shell.enable = true; # zsh, tmux, neovim, direnv, fzf, starship
 
   programs.home-manager.enable = true;
   programs.claude-code = {
@@ -39,7 +39,7 @@
   };
 
   # Go's workspace (installed tools, module cache) out of sight instead of
-  # ~/go. The go package itself comes from modules.giantswarm.
+  # ~/go. The go package itself comes from programs.giantswarm.
   programs.go = {
     enable = true;
     package = null;
@@ -49,7 +49,7 @@
   programs.toolsets.enable = true; # `tools use <toolset>...` (./toolsets)
   # `profile claude local|cloud`, opencode, Matt Pocock's skills
   # (modules/home-manager/local-ai).
-  modules.local-ai-client.enable = true;
+  programs.local-ai.enable = true;
   # chronicle CLI, MCP server and skill in every agent; the collector itself
   # runs on legion only (linux.nix). Answer its questions with `chronicle
   # nudges` or by asking any agent.
@@ -78,7 +78,7 @@
   # (modules/home-manager/home-sync.nix); the rest of ~ stays per machine.
   # Sync another folder: add it here (hostPaths/hosts for per-host paths).
   # One-off copy of anything under ~: `home-sync push PATH [-t HOST]`.
-  modules.home-sync = {
+  services.home-sync = {
     enable = true;
     # `syncthing device-id` on each machine.
     devices = {
@@ -347,7 +347,7 @@
 
     work.configuration = {
       xdg.dataFile."home-manager/profile".text = "work";
-      modules.giantswarm.enable = true;
+      programs.giantswarm.enable = true;
       programs.git.settings.user.email = lib.mkForce "mirza@giantswarm.io";
     };
   };

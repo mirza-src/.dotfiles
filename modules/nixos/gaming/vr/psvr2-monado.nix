@@ -23,7 +23,7 @@
   ...
 }:
 let
-  cfg = config.modules.vr;
+  cfg = config.programs.vr;
   # Ceres (with EigenSparse) for the constellation tracking the Sense
   # controller driver needs; without it Monado builds no Sense driver.
   monado = inputs.nixpkgs-xr.packages.${pkgs.stdenv.hostPlatform.system}.monado.overrideAttrs (old: {
@@ -40,9 +40,9 @@ let
 in
 {
   config = lib.mkIf (cfg.enable && cfg.psvr2.enable && lib.elem "monado" cfg.psvr2.drivers) {
-    modules.vr.monado.builds.upstream = monado;
+    programs.vr.monado.builds.upstream = monado;
 
-    modules.vr.psvr2.available.monado = {
+    programs.vr.psvr2.available.monado = {
       key = "monado";
       plugin = "${monado}/share/steamvr-monado";
       monado = "upstream";

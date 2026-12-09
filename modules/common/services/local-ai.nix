@@ -5,7 +5,7 @@
 # llama-swap starts llama-server for whichever model a request names, or
 # ComfyUI, one at a time: whatever was used last holds the GPU, until
 # `idleUnload` seconds without requests. It listens on localhost only; the
-# reverse proxy (modules.reverse-proxy) is the way in:
+# reverse proxy (services.reverse-proxy) is the way in:
 #
 #   http://<host>/             Open WebUI (webui), its own chats per machine
 #   http://<host>/llm/v1/...   Anthropic and OpenAI API: a router (LiteLLM)
@@ -35,7 +35,7 @@ let
     mkOption
     types
     ;
-  cfg = config.modules.local-ai;
+  cfg = config.services.local-ai;
   inherit (pkgs.stdenv.hostPlatform) isDarwin;
   host = config.networking.hostName;
 
@@ -187,7 +187,7 @@ let
   routerDial = m: if m == host then "127.0.0.1:80" else "${m}:80";
   # LiteLLM insists on a key; it only listens on localhost, Caddy adds it.
   routerKey = "sk-local-llm";
-  internal = config.modules.reverse-proxy.privateRanges;
+  internal = config.services.reverse-proxy.privateRanges;
   freeBody = "\"running\":\\[(\\]|.\"model\":\"(${concatStringsSep "|" (map lib.escapeRegex (lib.attrNames cfg.models))})\")";
 
   routerSettings = {
@@ -274,7 +274,7 @@ let
   '';
 in
 {
-  options.modules.local-ai = {
+  options.services.local-ai = {
     enable = mkEnableOption "local LLMs served by llama-swap";
 
     port = mkOption {
@@ -293,7 +293,7 @@ in
       type = types.package;
       default = pkgs.llama-cpp;
       defaultText = lib.literalExpression "pkgs.llama-cpp (Metal on macOS)";
-      description = "llama.cpp build that provides llama-server; the NixOS half picks one for modules.local-ai.gpuAcceleration.";
+      description = "llama.cpp build that provides llama-server; the NixOS half picks one for services.local-ai.gpuAcceleration.";
     };
 
     machines = mkOption {
@@ -599,7 +599,7 @@ in
     assertions = [
       {
         assertion = lib.elem host cfg.machines;
-        message = "modules.local-ai.machines must include this machine (${host}).";
+        message = "services.local-ai.machines must include this machine (${host}).";
       }
     ];
 
@@ -607,7 +607,7 @@ in
       cfg.llamaCpp # llama-cli, llama-bench for trying models by hand
     ];
 
-    modules.reverse-proxy = {
+    services.reverse-proxy = {
       enable = true;
       # Open WebUI can't run under a sub-path.
       routes."/" = mkIf cfg.webui.enable { to = "127.0.0.1:${toString cfg.webui.port}"; };

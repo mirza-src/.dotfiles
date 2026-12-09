@@ -1,9 +1,9 @@
 # Per-user half of the default desktop (mango + DankMaterialShell) that the
-# host enables with `modules.desktop.enable` (modules/nixos/desktop.nix).
+# host enables with `services.desktop.enable` (modules/nixos/desktop.nix).
 # The host installs the shell, plugins and system backends; this adds what
 # has to live in each user's home. Linux only; a no-op on macOS.
 #
-# Bring your own desktop: set `modules.desktop.useDefault = false`, which
+# Bring your own desktop: set `services.desktop.useDefault = false`, which
 # masks the host's DMS user service for this user.
 {
   config,
@@ -13,7 +13,7 @@
   ...
 }:
 let
-  cfg = config.modules.desktop;
+  cfg = config.services.desktop;
   inherit (pkgs.stdenv.hostPlatform) isLinux;
 in
 {
@@ -21,7 +21,7 @@ in
     inputs.danksearch.homeModules.dsearch
   ];
 
-  options.modules.desktop.useDefault = lib.mkOption {
+  options.services.desktop.useDefault = lib.mkOption {
     type = lib.types.bool;
     default = true;
     description = ''

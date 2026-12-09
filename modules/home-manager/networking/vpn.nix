@@ -9,10 +9,10 @@ let
     mkEnableOption
     mkIf
     ;
-  cfg = config.modules.vpn;
+  cfg = config.programs.vpn;
 in
 {
-  options.modules.vpn = {
+  options.programs.vpn = {
     enable = mkEnableOption "VPN tools";
 
     networkmanager = {

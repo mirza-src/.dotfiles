@@ -1,4 +1,4 @@
-# macOS half of modules.reverse-proxy (../common/reverse-proxy.nix): Caddy as
+# macOS half of services.reverse-proxy (../common/reverse-proxy.nix): Caddy as
 # a launchd daemon (root, for ports 80/443 and tailscaled's certificates).
 # Logs: /var/log/caddy.log.
 {
@@ -8,7 +8,7 @@
   ...
 }:
 let
-  cfg = config.modules.reverse-proxy;
+  cfg = config.services.reverse-proxy;
 in
 {
   config = lib.mkIf cfg.enable {

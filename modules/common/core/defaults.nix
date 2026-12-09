@@ -1,6 +1,6 @@
 # Host defaults shared by NixOS and nix-darwin. The platform halves
 # (../nixos/defaults.nix, ../darwin/defaults.nix) add their own settings under
-# the same `modules.defaults.enable`. Home-manager runs standalone
+# the same `host.enable`. Home-manager runs standalone
 # (homeConfigurations in flake.nix), not as a system module.
 {
   self,
@@ -13,11 +13,11 @@
   ...
 }:
 let
-  cfg = config.modules.defaults;
+  cfg = config.host;
   inherit (pkgs.stdenv.hostPlatform) isDarwin;
 in
 {
-  options.modules.defaults = {
+  options.host = {
     enable = lib.mkEnableOption "default host settings";
 
     primaryUser = lib.mkOption {

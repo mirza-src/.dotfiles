@@ -2,9 +2,9 @@
 # dms-greeter as the display manager and DMS plugins installed system-wide.
 #
 # Users get it by default. A user who brings their own shell/compositor sets
-# `modules.desktop.useDefault = false` in home-manager, which masks the DMS
+# `services.desktop.useDefault = false` in home-manager, which masks the DMS
 # user service for them (modules/home-manager/desktop.nix). Host DMS and mango
-# config is set here and in the host (modules.desktop.dms, .monitors), personal
+# config is set here and in the host (services.desktop.dms, .monitors), personal
 # config (settings.json, plugin_settings.json, mango/config.conf) in each
 # user's home-manager, loaded on top.
 {
@@ -15,7 +15,7 @@
   ...
 }:
 let
-  cfg = config.modules.desktop;
+  cfg = config.services.desktop;
   system = pkgs.stdenv.hostPlatform.system;
   # The workspace switcher's app icons load at 1x and get upscaled on HiDPI
   # outputs (blurry); request them at the output's DPR like the dock/launcher
@@ -40,7 +40,7 @@ let
       # icon. Peripheral batteries still show.
       patch -d $out/share/quickshell/dms -p1 < ${../../../patches/dms-battery-widget-needs-battery.patch}
       # Host defaults in /etc/xdg/dms, deep-merged under the user's settings
-      # (modules.desktop.dms).
+      # (services.desktop.dms).
       patch -d $out/share/quickshell/dms -p1 < ${../../../patches/dms-system-settings.patch}
       # Store dockPins in settings.json instead of session.json so pinned dock
       # apps can be tracked in dotfiles alongside dockConfigs.
@@ -87,7 +87,7 @@ in
     inputs.dms-plugin-registry.nixosModules.default
   ];
 
-  options.modules.desktop = {
+  options.services.desktop = {
     enable = lib.mkEnableOption "the default desktop (mango + DankMaterialShell + dms-greeter)";
 
     monitors = lib.mkOption {
@@ -217,7 +217,7 @@ in
     };
 
     # System mango config, loaded before each user's (mango-system-config.patch):
-    # the host's monitor layout (modules.desktop.monitors), by make/model.
+    # the host's monitor layout (services.desktop.monitors), by make/model.
     environment.etc."mango/config.conf".text = lib.concatLines (
       lib.mapAttrsToList (
         label: monitor:
@@ -264,7 +264,7 @@ in
         restartIfChanged = true;
       };
       # Installed to /etc/xdg/quickshell/dms-plugins and enabled by default
-      # (modules.desktop.dms.pluginSettings); a user can turn one off in their
+      # (services.desktop.dms.pluginSettings); a user can turn one off in their
       # ~/.config/dms/plugin_settings.json. Plugin code comes from
       # dms-plugin-registry unless src is overridden (mkForce: the registry
       # module sets src at the same priority).
@@ -319,7 +319,7 @@ in
     };
     systemd.user.services.dms.environment.GSETTINGS_SCHEMA_DIR = "${gsettingsSchemas}";
 
-    # Host DMS settings (modules.desktop.dms). DMS reads them at start, so a
+    # Host DMS settings (services.desktop.dms). DMS reads them at start, so a
     # change restarts it.
     environment.etc."xdg/dms/settings.json".source = dmsSettings;
     environment.etc."xdg/dms/plugin_settings.json".source = dmsPluginSettings;
@@ -327,9 +327,9 @@ in
       dmsSettings
       dmsPluginSettings
     ];
-    modules.desktop.dms = {
+    services.desktop.dms = {
       settings = {
-        # mango monitor rules (modules.desktop.monitors) match by model.
+        # mango monitor rules (services.desktop.monitors) match by model.
         displayNameMode = "model";
         launchPrefix = "app2unit";
         cursorSettings.theme = "Adwaita"; # the greeter's (size 24 is the default)
@@ -357,7 +357,7 @@ in
     services.power-profiles-daemon.enable = lib.mkIf config.services.tlp.enable false;
 
     environment.systemPackages = with pkgs; [
-      app2unit # DMS launchPrefix (modules.desktop.dms.settings)
+      app2unit # DMS launchPrefix (services.desktop.dms.settings)
       xwayland-satellite
       wl-clipboard
       cliphist

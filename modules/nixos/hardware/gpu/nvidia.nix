@@ -10,7 +10,7 @@ let
     mkIf
     optional
     ;
-  cfg = config.modules.gpu.nvidia;
+  cfg = config.hardware.gpu.nvidia;
   nvidiaVulkanIcd = "${config.hardware.nvidia.package}/share/vulkan/icd.d/nvidia_icd.json";
 in
 {
@@ -18,17 +18,17 @@ in
     ./gpu.nix
   ];
 
-  options.modules.gpu.nvidia = {
+  options.hardware.gpu.nvidia = {
     enable = mkEnableOption "Nvidia GPU Configuration";
   };
 
   config = mkIf cfg.enable {
-    modules.gpu.enable = true;
+    hardware.gpu.enable = true;
     services.xserver.videoDrivers = [ "nvidia" ];
     services.supergfxd.enable = false;
     # GPU switching only means something with a hybrid (PRIME) setup.
     services.cardwired = {
-      enable = lib.mkDefault config.modules.gpu.nvidia-prime.enable;
+      enable = lib.mkDefault config.hardware.gpu.nvidia-prime.enable;
       settings = {
         battery_auto_switch = true;
         battery_auto_switch_mode = "hybrid";
@@ -99,7 +99,7 @@ in
               # powers off. Skip the teardown while suspended for system sleep.
               # TODO: report to NVIDIA/open-gpu-kernel-modules.
               ++ [ ../../../../patches/nvidia-open-hibernate-shutdown-deadlock.patch ]
-              ++ optional config.modules.gpu.dynamic-mux.enable ../../../../patches/nvidia-open-dynamic-mux.patch;
+              ++ optional config.hardware.gpu.dynamic-mux.enable ../../../../patches/nvidia-open-dynamic-mux.patch;
           });
         };
 

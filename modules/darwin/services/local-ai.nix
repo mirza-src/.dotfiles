@@ -1,4 +1,4 @@
-# macOS half of modules.local-ai (catalog, llama-swap config and routes in
+# macOS half of services.local-ai (catalog, llama-swap config and routes in
 # ../common/local-ai.nix): llama-swap with llama.cpp on Metal and ComfyUI on
 # MPS, the router and Open WebUI, as launchd agents of the logged-in user
 # (Metal needs the user's GUI session), on localhost behind the reverse
@@ -16,12 +16,12 @@
 }:
 let
   inherit (lib) mkIf mkOption types;
-  cfg = config.modules.local-ai;
+  cfg = config.services.local-ai;
   home = "/Users/${config.system.primaryUser}";
   yaml = pkgs.formats.yaml { };
 in
 {
-  options.modules.local-ai.gpuMemoryMB = mkOption {
+  options.services.local-ai.gpuMemoryMB = mkOption {
     type = types.nullOr types.ints.positive;
     # 32 GB Mac: macOS lets the GPU wire only ~2/3 (21 GB) by default, too
     # little for a 18-20 GB model plus its context. 6 GB stays for the OS.
@@ -30,7 +30,7 @@ in
   };
 
   config = mkIf cfg.enable {
-    modules.local-ai = {
+    services.local-ai = {
       modelDir = lib.mkDefault "${home}/Library/Caches/llama-swap/models";
       # No spaces: it ends up in a database URL.
       comfyui.dataDir = lib.mkDefault "${home}/.local/share/comfyui";

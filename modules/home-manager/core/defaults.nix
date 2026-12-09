@@ -7,11 +7,11 @@
   ...
 }:
 let
-  cfg = config.modules.defaults;
+  cfg = config.home.defaults;
   inherit (pkgs.stdenv.hostPlatform) isDarwin;
 in
 {
-  options.modules.defaults.enable = lib.mkEnableOption "default user settings";
+  options.home.defaults.enable = lib.mkEnableOption "default user settings";
 
   config = lib.mkMerge [
     {

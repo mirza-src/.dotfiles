@@ -1,8 +1,8 @@
-# NixOS half of modules.nix-share (declared in ../common/nix-share.nix):
+# NixOS half of services.nix-share (declared in ../common/nix-share.nix):
 # harmonia serves the store on the tailnet, nix.sshServe takes builds.
 { lib, config, ... }:
 let
-  cfg = config.modules.nix-share;
+  cfg = config.services.nix-share;
 in
 {
   config = lib.mkMerge [

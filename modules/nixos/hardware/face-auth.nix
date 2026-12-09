@@ -15,14 +15,14 @@
   ...
 }:
 let
-  cfg = config.modules.face-auth;
+  cfg = config.services.face-auth;
 in
 {
   imports = [
     inputs.gaze.nixosModules.default
   ];
 
-  options.modules.face-auth = {
+  options.services.face-auth = {
     enable = lib.mkEnableOption "face authentication with Gaze";
 
     irCamera = lib.mkOption {
@@ -73,7 +73,7 @@ in
     # DMS lock screen (its `dankshell` PAM service, see modules/nixos/desktop.nix).
     # DMS starts this PAM session on Enter, so the scan runs on submit; DMS has
     # no concurrent face slot yet (duxlabs-dev/dux-shell#3146).
-    security.pam.services.dankshell.gaze.enable = lib.mkIf config.modules.desktop.enable true;
+    security.pam.services.dankshell.gaze.enable = lib.mkIf config.services.desktop.enable true;
 
     # Display manager login (greetd). NixOS's greetd service has no default
     # rules: its auth section is just `substack login`, where the password,

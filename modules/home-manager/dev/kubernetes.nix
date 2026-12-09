@@ -12,10 +12,10 @@ let
     mkOption
     types
     ;
-  cfg = config.modules.kubernetes;
+  cfg = config.programs.kubernetes;
 in
 {
-  options.modules.kubernetes = {
+  options.programs.kubernetes = {
     enable = mkEnableOption "Kubernetes tools";
 
     helmPlugins = mkOption {

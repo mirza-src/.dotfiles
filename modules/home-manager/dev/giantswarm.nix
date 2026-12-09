@@ -10,7 +10,7 @@ let
     mkEnableOption
     mkIf
     ;
-  cfg = config.modules.giantswarm;
+  cfg = config.programs.giantswarm;
 
   # tsh loads its certs into $SSH_AUTH_SOCK by default, and the Bitwarden
   # agent refuses ssh-add ("agent: failure"), which fails every tsh command.
@@ -28,7 +28,7 @@ let
   };
 in
 {
-  options.modules.giantswarm = {
+  options.programs.giantswarm = {
     enable = mkEnableOption "GiantSwarm tools";
   };
 
@@ -79,8 +79,8 @@ in
       ]);
 
     # helm itself comes from the kubernetes module, wrapped with this plugin.
-    modules.kubernetes.enable = true;
-    modules.kubernetes.helmPlugins = [ pkgs.kubernetes-helmPlugins.helm-schema ];
+    programs.kubernetes.enable = true;
+    programs.kubernetes.helmPlugins = [ pkgs.kubernetes-helmPlugins.helm-schema ];
 
     programs.profile-switch.switches.ssh.options."1password" =
       if pkgs.stdenv.hostPlatform.isDarwin then

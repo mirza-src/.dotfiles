@@ -9,10 +9,10 @@ let
     mkEnableOption
     mkIf
     ;
-  cfg = config.modules.power;
+  cfg = config.hardware.power;
 in
 {
-  options.modules.power = {
+  options.hardware.power = {
     enable = mkEnableOption "power management optimizations and tools";
   };
 

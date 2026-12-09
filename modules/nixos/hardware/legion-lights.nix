@@ -15,10 +15,10 @@
 }:
 let
   inherit (lib) mkEnableOption mkIf;
-  cfg = config.modules.legion-lights;
+  cfg = config.hardware.legion-lights;
 in
 {
-  options.modules.legion-lights = {
+  options.hardware.legion-lights = {
     enable = mkEnableOption "Legion Tower 7i case lighting control";
     sleepWithLights = mkEnableOption "s2idle instead of deep sleep while the lights are on";
   };

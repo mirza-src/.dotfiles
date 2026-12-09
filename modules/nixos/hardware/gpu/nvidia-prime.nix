@@ -12,14 +12,14 @@ let
     mkOption
     types
     ;
-  cfg = config.modules.gpu.nvidia-prime;
+  cfg = config.hardware.gpu.nvidia-prime;
 in
 {
   imports = [
     ./nvidia.nix
   ];
 
-  options.modules.gpu.nvidia-prime = {
+  options.hardware.gpu.nvidia-prime = {
     enable = mkEnableOption "Nvidia Prime Hybrid GPU Offload";
     intelBusId = mkOption {
       type = types.nullOr types.str;
@@ -55,7 +55,7 @@ in
         }
       ];
 
-      modules.gpu.nvidia.enable = true;
+      hardware.gpu.nvidia.enable = true;
       hardware.nvidia = {
         prime = {
           offload = {

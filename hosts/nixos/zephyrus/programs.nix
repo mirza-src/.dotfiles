@@ -1,6 +1,6 @@
 { pkgs, ... }:
 {
-  modules.fonts.enable = true;
+  host.fonts.enable = true;
 
   programs.git.enable = true;
   programs.vim.enable = true;

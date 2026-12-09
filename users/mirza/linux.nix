@@ -1,6 +1,6 @@
 # Linux-only home-manager config. The desktop itself (mango + DMS) comes from
 # the host; its per-user half is modules/home-manager/desktop.nix, on by
-# default (modules.desktop.useDefault).
+# default (services.desktop.useDefault).
 {
   config,
   lib,
@@ -40,7 +40,7 @@ lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
 
   # My games on every machine (modules/home-manager/games.nix), on top of the
   # machine's own list; shared with Windows unless library = "local".
-  modules.games = {
+  programs.games = {
     enable = true;
     onSteamRunning = "restart";
   };

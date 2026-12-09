@@ -10,7 +10,7 @@
   ...
 }:
 let
-  cfg = config.modules.games;
+  cfg = config.programs.games;
 in
 {
   imports = [

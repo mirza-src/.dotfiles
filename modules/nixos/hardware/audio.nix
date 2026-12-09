@@ -9,10 +9,10 @@ let
     mkEnableOption
     mkIf
     ;
-  cfg = config.modules.audio;
+  cfg = config.hardware.audio;
 in
 {
-  options.modules.audio = {
+  options.hardware.audio = {
     enable = mkEnableOption "sane audio configuration";
   };
 

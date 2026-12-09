@@ -1,5 +1,5 @@
-# NixOS half of the host defaults; the shared half (nix settings, overlays,
-# hostname, nh) is ../common/defaults.nix, which declares `modules.defaults`.
+# nixos half of the host defaults; the shared half (nix settings, overlays,
+# hostname, nh) is ../../common/core/defaults.nix, which declares `host`.
 {
   lib,
   pkgs,
@@ -7,10 +7,11 @@
   ...
 }:
 let
-  cfg = config.modules.defaults;
+  cfg = config.host;
 in
 {
   config = lib.mkIf cfg.enable {
+    i18n.defaultLocale = lib.mkDefault "en_US.UTF-8";
     boot.supportedFilesystems = [ "ntfs" ];
 
     # Keep /boot (4 GB ESP) from filling up.

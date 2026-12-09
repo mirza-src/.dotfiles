@@ -21,18 +21,18 @@
   # before changing.
   system.stateVersion = 7;
 
-  modules.defaults = {
+  host = {
     enable = true;
     primaryUser = "mirza";
     displayName = "MacBook Pro M1";
   };
-  modules.shell.enable = true;
-  modules.nix.enable = true;
-  modules.fonts.enable = true;
-  modules.onepassword.enable = true;
-  modules.keep-awake.enable = true;
-  modules.tailscale.enable = true;
-  modules.tailscale.domain = "tailc4d4bc.ts.net"; # https://macbook-pro.tailc4d4bc.ts.net
+  programs.shell.enable = true;
+  programs.nix-tools.enable = true;
+  host.fonts.enable = true;
+  programs.onepassword.enable = true;
+  services.keep-awake.enable = true;
+  services.tailscale.enable = true;
+  services.tailscale.tailnetDomain = "tailc4d4bc.ts.net"; # https://macbook-pro.tailc4d4bc.ts.net
   # Remote Login, key-only (keys: users/mirza/authorized_keys), like the
   # NixOS hosts; deploy-rs reaches the Mac through it. Its home-manager copies
   # apps, which macOS only allows over SSH with Full Disk Access (not
@@ -48,13 +48,13 @@
   };
   # Shares its store with the other machines; x86_64-linux builds go to
   # legion (modules/common/nix-share.nix).
-  modules.nix-share = {
+  services.nix-share = {
     cache.enable = true;
     builder.hosts.legion = { };
   };
   # http://macbook-pro/ (Open WebUI), /llm (local models on whichever
   # machine is free), /comfyui/; see modules/common/local-ai.nix.
-  modules.local-ai = {
+  services.local-ai = {
     enable = true;
     imageGen.enable = true;
     machines = [
@@ -64,7 +64,7 @@
     ];
   };
 
-  modules.hs-fulda-vpn = {
+  networking.vpn.hs-fulda = {
     enable = true;
     address = [
       "10.248.0.136/19"

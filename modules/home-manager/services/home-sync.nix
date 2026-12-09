@@ -30,7 +30,7 @@ let
     mkOption
     types
     ;
-  cfg = config.modules.home-sync;
+  cfg = config.services.home-sync;
   devices = filterAttrs (_: id: id != "") cfg.devices;
   hostNames = lib.attrNames cfg.devices;
   folders = filterAttrs (_: f: f.enable) cfg.folders;
@@ -229,7 +229,7 @@ let
 
       apply() {
         jq -e --arg h "$host" 'has($h)' "$plan" >/dev/null ||
-          die "host '$host' is not in modules.home-sync.devices"
+          die "host '$host' is not in services.home-sync.devices"
         local -A changed=()
         local f id
         mapfile -t mine < <(jq -c --arg h "$host" '.[$h][]' "$plan")
@@ -361,7 +361,7 @@ let
   };
 in
 {
-  options.modules.home-sync = {
+  options.services.home-sync = {
     enable = mkEnableOption "Syncthing sync of chosen folders under ~ between machines";
 
     devices = mkOption {
@@ -461,7 +461,7 @@ in
           assertion = lib.all (h: cfg.devices ? ${h}) (
             (if f.hosts == null then [ ] else f.hosts) ++ lib.attrNames f.hostPaths
           );
-          message = "modules.home-sync.folders.${id}: hosts and hostPaths must name hosts in modules.home-sync.devices";
+          message = "services.home-sync.folders.${id}: hosts and hostPaths must name hosts in services.home-sync.devices";
         }) cfg.folders;
 
         # Syncthing's own files in a folder that is (or holds) a repo.

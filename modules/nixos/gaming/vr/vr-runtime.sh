@@ -157,7 +157,7 @@ monado)
 	use_monado
 	save monado
 	echo "Restart Steam if it was started before Monado was set up: its games get Monado's"
-	echo "socket from Steam's environment (modules.gaming.steamProfile)."
+	echo "socket from Steam's environment (programs.gaming.steamProfile)."
 	;;
 apply)
 	# Quietly leaves things alone while SteamVR runs (it holds the headset)

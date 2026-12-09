@@ -14,7 +14,7 @@
   ...
 }:
 let
-  cfg = config.modules.keep-awake;
+  cfg = config.services.keep-awake;
   app = "${pkgs.keepingyouawake}/Applications/KeepingYouAwake.app";
 
   # Event-driven: `pmset -g assertionslog` prints a line whenever a power
@@ -47,7 +47,7 @@ let
   '';
 in
 {
-  options.modules.keep-awake.enable = lib.mkEnableOption "KeepingYouAwake, also keeping the Mac awake with the lid closed";
+  options.services.keep-awake.enable = lib.mkEnableOption "KeepingYouAwake, also keeping the Mac awake with the lid closed";
 
   config = lib.mkIf cfg.enable {
     environment.systemPackages = [ pkgs.keepingyouawake ];

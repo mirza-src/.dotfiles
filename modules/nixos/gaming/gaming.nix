@@ -10,14 +10,14 @@ let
     mkEnableOption
     mkIf
     ;
-  cfg = config.modules.gaming;
+  cfg = config.programs.gaming;
 in
 {
   imports = [
     inputs.nix-gaming.nixosModules.platformOptimizations
   ];
 
-  options.modules.gaming = {
+  options.programs.gaming = {
     enable = mkEnableOption "gaming optimizations and tools";
 
     steamProfile = lib.mkOption {

@@ -6,7 +6,7 @@
 }:
 let
   inherit (lib) mkDefault mkIf;
-  cfg = config.modules.vr;
+  cfg = config.programs.vr;
   files = "${pkgs.psvr2-ignition}/share/psvr2-ignition";
   steamRun = "${config.programs.steam.package.run}/bin/steam-run";
 
@@ -50,7 +50,7 @@ in
 # Sony's driver back).
 #
 # SteamVR, Proton Experimental and the PlayStation VR2 App come from
-# modules.games (else install them in Steam once; setup links Proton to where
+# programs.games (else install them in Steam once; setup links Proton to where
 # Ignition looks for it). Start SteamVR once, then `psvr2-room-setup` for the
 # play area (positional
 # tracking needs it). Per the wiki: no SteamVR Room View, no Sony apps, and
@@ -59,7 +59,7 @@ in
   config = mkIf (cfg.enable && cfg.psvr2.enable && lib.elem "ignition" cfg.psvr2.drivers) {
     # Ignition runs Sony's driver with Proton Experimental (setup links it
     # into Steam's own folder if Steam put it elsewhere).
-    programs.steam.config.apps."1493710" = mkIf config.modules.games.enable {
+    programs.steam.config.apps."1493710" = mkIf config.programs.games.enable {
       name = "Proton Experimental";
       library = "local";
       useDefaults = false;
@@ -71,12 +71,12 @@ in
       (steamRunApp "psvr2-room-setup" "${files}/room-setup/PSVR2Toolkit.UnitySetup.x86_64")
     ];
 
-    modules.vr.psvr2.available.ignition = {
+    programs.vr.psvr2.available.ignition = {
       key = "playstation_vr2";
       setup = lib.getExe setup;
     };
 
-    modules.vr.steamvrSettings = {
+    programs.vr.steamvrSettings = {
       # The PSVR2Toolkit wiki's "best experience" settings.
       steamvr = {
         enableLinuxVulkanAsync = mkDefault true;

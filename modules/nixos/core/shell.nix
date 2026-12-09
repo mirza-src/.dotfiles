@@ -1,4 +1,4 @@
-# NixOS half of modules.shell (declared in ../common/shell.nix): zsh as every
+# NixOS half of programs.shell (declared in ../common/shell.nix): zsh as every
 # user's login shell.
 {
   lib,
@@ -7,7 +7,7 @@
   ...
 }:
 {
-  config = lib.mkIf config.modules.shell.enable {
+  config = lib.mkIf config.programs.shell.enable {
     users.defaultUserShell = pkgs.zsh;
   };
 }

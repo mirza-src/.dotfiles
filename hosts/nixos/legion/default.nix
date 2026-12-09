@@ -35,32 +35,31 @@
   # The disk was installed as zephyrus with 26.11; don't bump.
   system.stateVersion = "26.11";
 
-  modules.defaults = {
+  host = {
     enable = true;
     primaryUser = "mirza";
     displayName = "Legion Tower 7i";
   };
-  modules.shell.enable = true;
-  modules.nix.enable = true;
+  programs.shell.enable = true;
+  programs.nix-tools.enable = true;
 
-  modules.locale = "en_US.UTF-8";
   services.xserver.xkb.layout = "us";
   time.timeZone = null;
   services.automatic-timezoned.enable = true;
 
-  modules.audio.enable = true;
-  modules.bluetooth.enable = true;
-  modules.gpu.nvidia.enable = true;
+  hardware.audio.enable = true;
+  hardware.bluetooth.enable = true;
+  hardware.gpu.nvidia.enable = true;
   # legion-lights toggle; sleeps in s2idle while lit (modules/nixos/legion-lights.nix)
-  modules.legion-lights = {
+  hardware.legion-lights = {
     enable = true;
     sleepWithLights = true;
   };
-  modules.onepassword.enable = true;
-  modules.gaming.enable = true;
+  programs.onepassword.enable = true;
+  programs.gaming.enable = true;
   # Windows on the 4TB Fanxiang NVMe (modules/nixos/windows.nix): mount privately
   # and bind-mount C:\Shared to /mnt/shared so Windows system dirs stay hidden.
-  modules.windows.mounts.ntfs.windows = {
+  storage.windows.mounts.ntfs.windows = {
     device = "/dev/disk/by-uuid/1A0AB3AA0AB380F5";
     mountPoint = "/mnt/.windows";
     binds."/mnt/shared" = "Shared";
@@ -68,7 +67,7 @@
   # Games and their Steam settings (modules/nixos/games.nix), by Steam App ID
   # (store page URL). Shared with Windows through Proton unless library =
   # "local" (anti-cheat, Proton trouble).
-  modules.games = {
+  programs.games = {
     enable = true;
     sharedLibrary = "/mnt/shared/Games/SteamLibrary";
     onSteamRunning = "restart";
@@ -120,13 +119,13 @@
     }
   ];
   # PS VR2 on Sony's PC adapter, on the RTX 4080's DisplayPort (modules/nixos/vr).
-  modules.vr.enable = true;
-  modules.vr.psvr2.enable = true; # drivers: driverkit (default), ignition, monado (psvr2-driver)
-  modules.tailscale.enable = true;
-  modules.tailscale.domain = "tailc4d4bc.ts.net"; # https://legion.tailc4d4bc.ts.net
+  programs.vr.enable = true;
+  programs.vr.psvr2.enable = true; # drivers: driverkit (default), ignition, monado (psvr2-driver)
+  services.tailscale.enable = true;
+  services.tailscale.tailnetDomain = "tailc4d4bc.ts.net"; # https://legion.tailc4d4bc.ts.net
   # Serves its store to the other machines and builds for them
   # (modules/common/nix-share.nix).
-  modules.nix-share = {
+  services.nix-share = {
     cache.enable = true;
     builder.serve = {
       enable = true;
@@ -138,7 +137,7 @@
     };
   };
   # The strongest machine goes first: /llm routes here while it's up.
-  modules.local-ai = {
+  services.local-ai = {
     enable = true;
     imageGen.enable = true;
     machines = [
@@ -150,7 +149,7 @@
 
   # Remote desktops for others on the GPU (modules/nixos/remote-desktop).
   # desktops.gnome.enable would add GNOME, but swaps dms-greeter for GDM.
-  modules.remote-desktop = {
+  services.remote-desktop = {
     enable = true;
     users = {
       mirza = {
@@ -165,15 +164,15 @@
     # the browser (guacamole) it is.
   };
 
-  modules.silent-boot.enable = true;
+  boot.silent.enable = true;
   # Windows shares this ESP, so systemd-boot lists it on its own.
   boot.loader.systemd-boot.enable = true;
   # Show the boot menu long enough to pick Windows.
   boot.loader.timeout = 10;
 
   services.xserver.enable = true;
-  modules.desktop.enable = true;
-  modules.desktop.monitors = {
+  services.desktop.enable = true;
+  services.desktop.monitors = {
     lg-ultrafine = {
       match = {
         make = "LG Electronics";
@@ -215,7 +214,7 @@
   # Previews of the blog's draft PRs, built by chronicle (users/mirza/linux.nix)
   # and served tailnet-only at https://legion.<tailnet>/blog-preview/.
   systemd.tmpfiles.rules = [ "d /var/lib/blog-preview 0755 mirza users -" ];
-  modules.reverse-proxy.extraConfig = ''
+  services.reverse-proxy.extraConfig = ''
     redir /blog-preview /blog-preview/
     handle_path /blog-preview/* {
       root * /var/lib/blog-preview

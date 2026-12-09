@@ -1,4 +1,4 @@
-# Client side of the local AI setup (servers: modules.local-ai on the hosts),
+# Client side of the local AI setup (servers: services.local-ai on the hosts),
 # on Linux and macOS. Configuration only, no scripts.
 #
 #   profile claude local|cloud    which backend `claude` uses from now on
@@ -12,7 +12,7 @@
 # (modules/home-manager/profile-switch) links it to an empty file (cloud) or
 # to the local-model settings below.
 #
-# Both clients talk to http://localhost/llm, the router of modules.local-ai:
+# Both clients talk to http://localhost/llm, the router of services.local-ai:
 # it picks a machine per session (see ../../common/local-ai.nix).
 #
 # Workflow: Matt Pocock's skills (flake input mattpocock-skills, in both
@@ -36,7 +36,7 @@ let
     mkOption
     types
     ;
-  cfg = config.modules.local-ai-client;
+  cfg = config.programs.local-ai;
   inherit (cfg) url;
   profileLink = "${config.programs.claude-code.configDir}/profile.json";
 
@@ -112,7 +112,7 @@ let
   };
 in
 {
-  options.modules.local-ai-client = {
+  options.programs.local-ai = {
     enable = mkEnableOption "the claude cloud/local profiles, OpenCode and Matt Pocock's skills";
 
     url = mkOption {
@@ -120,7 +120,7 @@ in
       default = "http://localhost/llm";
       description = ''
         The local models' endpoint (without /v1): the router of
-        modules.local-ai, which picks a machine per session and request.
+        services.local-ai, which picks a machine per session and request.
       '';
     };
 
@@ -133,7 +133,7 @@ in
     contextSize = mkOption {
       type = types.ints.positive;
       default = 65536;
-      description = "Context window of the local models (modules.local-ai.models.*.contextSize).";
+      description = "Context window of the local models (services.local-ai.models.*.contextSize).";
     };
   };
 

@@ -10,10 +10,10 @@ let
     mkEnableOption
     mkIf
     ;
-  cfg = config.modules.asus;
+  cfg = config.hardware.asus;
 in
 {
-  options.modules.asus = {
+  options.hardware.asus = {
     enable = mkEnableOption "ASUS Configuration Options";
   };
 

@@ -1,4 +1,4 @@
-# macOS half of modules.nix-share (declared in ../common/nix-share.nix):
+# macOS half of services.nix-share (declared in ../common/nix-share.nix):
 # harmonia as a launchd daemon (nix-darwin has no module for it, and
 # nix-serve is broken on Darwin). It talks to the nix-daemon socket.
 # Mostly useful for what is the same on every platform (sources, fixed-output
@@ -10,7 +10,7 @@
   ...
 }:
 let
-  cfg = config.modules.nix-share;
+  cfg = config.services.nix-share;
   harmoniaConfig = (pkgs.formats.toml { }).generate "harmonia.toml" {
     bind = "[::]:${toString cfg.cache.port}";
     workers = 4;

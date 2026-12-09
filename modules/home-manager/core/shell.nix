@@ -1,6 +1,6 @@
 # Shell setup, identical on Linux and macOS: zsh (oh-my-zsh, autosuggestions,
 # syntax highlighting), fzf, direnv, tmux, neovim and starship. On NixOS the
-# host's modules.shell makes zsh the login shell.
+# host's programs.shell makes zsh the login shell.
 {
   lib,
   pkgs,
@@ -8,10 +8,10 @@
   ...
 }:
 let
-  cfg = config.modules.shell;
+  cfg = config.programs.shell;
 in
 {
-  options.modules.shell.enable = lib.mkEnableOption "shell utilities and configuration";
+  options.programs.shell.enable = lib.mkEnableOption "shell utilities and configuration";
 
   config = lib.mkIf cfg.enable {
     programs.zsh = {

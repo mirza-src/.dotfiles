@@ -13,7 +13,7 @@ let
     mkOption
     types
     ;
-  cfg = config.modules.gpu.dynamic-mux;
+  cfg = config.hardware.gpu.dynamic-mux;
 in
 # Live internal-panel switching between iGPU and dGPU ("Ultimate" without a
 # reboot) on the G14 (GA403).
@@ -44,7 +44,7 @@ in
     };
   };
 
-  options.modules.gpu.dynamic-mux = {
+  options.hardware.gpu.dynamic-mux = {
     enable = mkEnableOption "live internal-panel mux switching (cardwire Ultimate mode)";
     panelAcpiId = mkOption {
       type = types.str;

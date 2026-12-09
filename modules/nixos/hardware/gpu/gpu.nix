@@ -9,10 +9,10 @@ let
     mkEnableOption
     mkIf
     ;
-  cfg = config.modules.gpu;
+  cfg = config.hardware.gpu;
 in
 {
-  options.modules.gpu = {
+  options.hardware.gpu = {
     enable = mkEnableOption "general GPU tools and settings";
   };
 

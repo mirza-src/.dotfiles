@@ -9,7 +9,7 @@
   ...
 }:
 let
-  cfg = config.modules.games;
+  cfg = config.programs.games;
   normalUsers = lib.filter (user: user.isNormalUser) (lib.attrValues config.users.users);
 in
 {
@@ -18,7 +18,7 @@ in
     ../../_shared/steam-games.nix
   ];
 
-  options.modules.games.sharedLibrary = lib.mkOption {
+  options.programs.games.sharedLibrary = lib.mkOption {
     type = lib.types.nullOr lib.types.str;
     default = null;
     example = "/mnt/shared/Games/SteamLibrary";
@@ -29,7 +29,7 @@ in
     assertions = [
       {
         assertion = config.programs.steam.enable;
-        message = "modules.games needs Steam (programs.steam, modules.gaming).";
+        message = "programs.games needs Steam (programs.steam, programs.gaming).";
       }
     ];
 
@@ -75,13 +75,13 @@ in
     # would collide across users). Bind-mounted inside each user's Steam bwrap
     # sandbox rather than symlinked: Steam Cloud rejects symlinks that resolve
     # outside the library folder.
-    modules.gaming.steamPreBwrapCmds = lib.mkIf (cfg.sharedLibrary != null) ''
+    programs.gaming.steamPreBwrapCmds = lib.mkIf (cfg.sharedLibrary != null) ''
       mkdir -p "$HOME/.local/share/Steam/steamapps/compatdata"
       if [ -d ${lib.escapeShellArg "${cfg.sharedLibrary}/steamapps"} ]; then
         mkdir -p ${lib.escapeShellArg "${cfg.sharedLibrary}/steamapps/compatdata"}
       fi
     '';
-    modules.gaming.steamBwrapArgs = lib.optionals (cfg.sharedLibrary != null) [
+    programs.gaming.steamBwrapArgs = lib.optionals (cfg.sharedLibrary != null) [
       "--bind-try"
       "\"\$HOME/.local/share/Steam/steamapps/compatdata\""
       (lib.escapeShellArg "${cfg.sharedLibrary}/steamapps/compatdata")

@@ -10,14 +10,14 @@ let
     mkEnableOption
     mkIf
     ;
-  cfg = config.modules.secure-boot;
+  cfg = config.boot.secureBoot;
 in
 {
   imports = [
     inputs.lanzaboote.nixosModules.lanzaboote
   ];
 
-  options.modules.secure-boot = {
+  options.boot.secureBoot = {
     enable = mkEnableOption "Secure Boot with lanzaboote";
   };
 

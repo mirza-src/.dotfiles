@@ -4,10 +4,10 @@
 #
 #   http://<host>/<route>/                  LAN and tailnet
 #   https://<host>.<tailnet>/<route>/       tailnet, with a real certificate
-#                                           (modules.tailscale.domain)
+#                                           (services.tailscale.tailnetDomain)
 #
 # A new service only needs a route:
-#   modules.reverse-proxy.routes."/grafana".to = "127.0.0.1:3000";
+#   services.reverse-proxy.routes."/grafana".to = "127.0.0.1:3000";
 # By default the prefix is stripped, so the service must work under a
 # sub-path (most have a "base URL" setting); "/" is for one that can't.
 { config, lib, ... }:
@@ -19,8 +19,8 @@ let
     mkOption
     types
     ;
-  cfg = config.modules.reverse-proxy;
-  ts = config.modules.tailscale;
+  cfg = config.services.reverse-proxy;
+  ts = config.services.tailscale;
 
   route =
     path: r:
@@ -72,17 +72,17 @@ let
       import routes
     }
   ''
-  + lib.optionalString (ts.enable && ts.domain != null) ''
+  + lib.optionalString (ts.enable && ts.tailnetDomain != null) ''
 
     # Certificate from tailscaled (Caddy asks it for *.ts.net names).
-    https://${config.networking.hostName}.${ts.domain} {
+    https://${config.networking.hostName}.${ts.tailnetDomain} {
       import routes
     }
   ''
   + cfg.extraSites;
 in
 {
-  options.modules.reverse-proxy = {
+  options.services.reverse-proxy = {
     enable = mkEnableOption "Caddy on ports 80/443 in front of this machine's web services";
 
     lanAccess = mkEnableOption ''

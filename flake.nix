@@ -345,7 +345,7 @@ rec {
       # MagicDNS name), sudoes for the system, and activates that user's home
       # (homeConfigurations.<user>) in whichever specialisation it's in now.
       # Each machine builds its own closure (remoteBuild: the Mac can't be
-      # built from Linux; builds still go to legion via modules.nix-share).
+      # built from Linux; builds still go to legion via services.nix-share).
       deploy.nodes =
         let
           # deploy-rs' activators with nixpkgs' (cached) deploy-rs binary, as

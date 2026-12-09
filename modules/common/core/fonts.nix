@@ -6,10 +6,10 @@
   ...
 }:
 let
-  cfg = config.modules.fonts;
+  cfg = config.host.fonts;
 in
 {
-  options.modules.fonts.enable = lib.mkEnableOption "the shared set of system fonts";
+  options.host.fonts.enable = lib.mkEnableOption "the shared set of system fonts";
 
   config = lib.mkIf cfg.enable {
     fonts.packages = with pkgs; [

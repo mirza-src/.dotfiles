@@ -9,10 +9,10 @@ let
     mkEnableOption
     mkIf
     ;
-  cfg = config.modules.nix;
+  cfg = config.programs.nix-tools;
 in
 {
-  options.modules.nix = {
+  options.programs.nix-tools = {
     enable = mkEnableOption "Nix optimizations and tools";
   };
 

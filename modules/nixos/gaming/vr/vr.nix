@@ -13,7 +13,7 @@ let
     mkOption
     types
     ;
-  cfg = config.modules.vr;
+  cfg = config.programs.vr;
   normalUsers = lib.filter (user: user.isNormalUser) (lib.attrValues config.users.users);
   launcher = ".local/share/Steam/steamapps/common/SteamVR/bin/linux64/vrcompositor-launcher";
   builds = cfg.monado.builds;
@@ -41,13 +41,13 @@ let
     };
 
   # Where Steam writes an app's manifest when an install or update finishes:
-  # Steam's own library and, with modules.games, the shared one.
+  # Steam's own library and, with programs.games, the shared one.
   manifests =
     id:
     [ "%h/.local/share/Steam/steamapps/appmanifest_${id}.acf" ]
     ++ lib.optional (
-      config.modules.games.enable && config.modules.games.sharedLibrary != null
-    ) "${config.modules.games.sharedLibrary}/steamapps/appmanifest_${id}.acf";
+      config.programs.games.enable && config.programs.games.sharedLibrary != null
+    ) "${config.programs.games.sharedLibrary}/steamapps/appmanifest_${id}.acf";
 
   steamTools = with pkgs; [
     coreutils
@@ -269,7 +269,7 @@ in
 # All in steam-run, as SteamVR's client libraries need libGL and others
 # NixOS doesn't put on the host's library path.
 {
-  options.modules.vr = {
+  options.programs.vr = {
     enable = mkEnableOption "VR headsets: udev rules for XR hardware, SteamVR settings";
 
     userJobs = mkOption {
@@ -423,7 +423,7 @@ in
               monado = mkOption {
                 type = types.str;
                 default = "none";
-                description = "Its Monado build (modules.vr.monado.builds), or none.";
+                description = "Its Monado build (programs.vr.monado.builds), or none.";
               };
               setup = mkOption {
                 type = types.nullOr types.str;
@@ -455,11 +455,11 @@ in
       assertions = [
         {
           assertion = cfg.psvr2.enable -> cfg.enable;
-          message = "modules.vr.psvr2.enable needs modules.vr.enable.";
+          message = "programs.vr.psvr2.enable needs programs.vr.enable.";
         }
         {
           assertion = cfg.psvr2.enable -> config.programs.steam.enable;
-          message = "modules.vr.psvr2 needs Steam (modules.gaming.enable).";
+          message = "programs.vr.psvr2 needs Steam (programs.gaming.enable).";
         }
       ];
     }
@@ -503,7 +503,7 @@ in
 
     (mkIf (cfg.enable && cfg.steamvrSettings != { }) {
       environment.systemPackages = [ steamvrSettingsApply ];
-      modules.vr.userJobs.steamvr-settings = {
+      programs.vr.userJobs.steamvr-settings = {
         description = "Merge NixOS' keys into SteamVR's settings";
         command = lib.getExe steamvrSettingsApply;
         apps = [ "250820" ]; # SteamVR
@@ -551,7 +551,7 @@ in
       assertions = [
         {
           assertion = lib.elem cfg.psvr2.driver cfg.psvr2.drivers;
-          message = "modules.vr.psvr2.driver (${cfg.psvr2.driver}) isn't in modules.vr.psvr2.drivers.";
+          message = "programs.vr.psvr2.driver (${cfg.psvr2.driver}) isn't in programs.vr.psvr2.drivers.";
         }
       ];
 
@@ -559,7 +559,7 @@ in
       hardware.bluetooth.enable = lib.mkDefault true;
 
       # The default driver's Monado build, else any.
-      modules.vr.monado.default = lib.mkDefault (
+      programs.vr.monado.default = lib.mkDefault (
         let
           own = psvr2.${cfg.psvr2.driver}.monado or "none";
         in
@@ -575,7 +575,7 @@ in
       # installs or updates SteamVR, the PS VR2 App (an update puts Sony's
       # driver back over PSVR2Toolkit; Sony's Sense models) or Proton
       # Experimental (Ignition's).
-      modules.vr.userJobs.psvr2-driver = {
+      programs.vr.userJobs.psvr2-driver = {
         description = "Set the chosen PS VR2 driver up again";
         command = "${lib.getExe psvr2Driver} apply";
         apps = [
@@ -592,7 +592,7 @@ in
     # fails the switch: it leaves things alone while SteamVR runs.
     (mkIf cfg.enable {
       environment.systemPackages = [ vrRuntime ];
-      modules.vr.userJobs.vr-runtime = {
+      programs.vr.userJobs.vr-runtime = {
         description = "Set the chosen VR runtime again";
         command = "${lib.getExe vrRuntime} apply";
       };
@@ -629,7 +629,7 @@ in
       # sees only what it's told to share), so OpenXR games, and OpenVR ones
       # through xrizer, reach monado-service when it's the runtime.
       # Steam's environment, so games inherit it.
-      modules.gaming.steamProfile = ''
+      programs.gaming.steamProfile = ''
         export PRESSURE_VESSEL_FILESYSTEMS_RW="$XDG_RUNTIME_DIR/monado_comp_ipc''${PRESSURE_VESSEL_FILESYSTEMS_RW:+:$PRESSURE_VESSEL_FILESYSTEMS_RW}"
       '';
     })
@@ -668,11 +668,11 @@ in
       systemd.targets.multi-user.wants = map (user: "psvr2-launcher@${user.name}.service") normalUsers;
     })
 
-    # SteamVR and the PS VR2 App, installed for every user (modules.games),
+    # SteamVR and the PS VR2 App, installed for every user (programs.games),
     # in Steam's own library: SteamVR is native Linux, and Ignition patches
     # the PS VR2 App's files, which Windows' copy must not get. Neither gets
     # the games' wrappers (GameMode, MangoHud).
-    (mkIf (cfg.enable && cfg.psvr2.enable && config.modules.games.enable) {
+    (mkIf (cfg.enable && cfg.psvr2.enable && config.programs.games.enable) {
       programs.steam.config.apps = {
         "250820" = {
           name = "SteamVR";
@@ -696,7 +696,7 @@ in
     # starts them in its own FHS environment, which has what SteamVR's
     # client libraries need (steam-run elsewhere). Their own launcher entries
     # come with their packages.
-    (mkIf (cfg.enable && config.modules.games.enable) {
+    (mkIf (cfg.enable && config.programs.games.enable) {
       programs.steam.config.nonSteamApps.videoframevr =
         let
           art = "${pkgs.videoframevr}/share/videoframevr/steam";

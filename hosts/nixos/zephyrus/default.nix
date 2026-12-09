@@ -77,49 +77,48 @@
   # NixOS release of the first install; don't bump (see `man configuration.nix`).
   system.stateVersion = "26.11";
 
-  modules.defaults = {
+  host = {
     enable = true;
     primaryUser = "mirza";
     displayName = "Zephyrus G14";
   };
-  modules.shell.enable = true;
-  modules.nix.enable = true;
+  programs.shell.enable = true;
+  programs.nix-tools.enable = true;
 
-  modules.locale = "en_US.UTF-8";
   services.xserver.xkb.layout = "us";
   time.timeZone = null;
   services.automatic-timezoned.enable = true;
 
-  modules.audio.enable = true;
-  modules.bluetooth.enable = true;
-  modules.asus.enable = true;
-  modules.gpu.nvidia.enable = true;
-  modules.gpu.nvidia-prime.enable = true;
-  modules.gpu.nvidia-prime.amdBusId = "PCI:101:0:0";
-  modules.gpu.nvidia-prime.nvidiaBusId = "PCI:100:0:0";
+  hardware.audio.enable = true;
+  hardware.bluetooth.enable = true;
+  hardware.asus.enable = true;
+  hardware.gpu.nvidia.enable = true;
+  hardware.gpu.nvidia-prime.enable = true;
+  hardware.gpu.nvidia-prime.amdBusId = "PCI:101:0:0";
+  hardware.gpu.nvidia-prime.nvidiaBusId = "PCI:100:0:0";
   # Experimental: live panel switching between iGPU and dGPU (cardwire
   # "ultimate" mode), see modules/nixos/gpu/dynamic-mux.nix.
-  modules.gpu.dynamic-mux.enable = true;
-  modules.onepassword.enable = true;
-  modules.gaming.enable = true;
+  hardware.gpu.dynamic-mux.enable = true;
+  programs.onepassword.enable = true;
+  programs.gaming.enable = true;
   # PS VR2 on Sony's PC adapter (modules/nixos/vr). Untested here: which GPU
   # drives the USB-C DisplayPort output (iGPU or dGPU, and whether that
   # depends on the MUX mode) isn't known; SteamVR leases the headset from
   # whichever GPU it hangs off.
-  modules.vr.enable = true;
-  modules.vr.psvr2.enable = true; # drivers: driverkit (default), ignition, monado (psvr2-driver)
-  modules.power.enable = true;
-  modules.tailscale.enable = true;
-  modules.tailscale.domain = "tailc4d4bc.ts.net"; # https://zephyrus.tailc4d4bc.ts.net
+  programs.vr.enable = true;
+  programs.vr.psvr2.enable = true; # drivers: driverkit (default), ignition, monado (psvr2-driver)
+  hardware.power.enable = true;
+  services.tailscale.enable = true;
+  services.tailscale.tailnetDomain = "tailc4d4bc.ts.net"; # https://zephyrus.tailc4d4bc.ts.net
   # Shares its store with the other machines; builds go to legion while it's
   # up (modules/common/nix-share.nix).
-  modules.nix-share = {
+  services.nix-share = {
     cache.enable = true;
     builder.hosts.legion = { };
   };
   # http://zephyrus/ (Open WebUI), /llm (local models on whichever machine is
   # free), /comfyui/; see modules/common/local-ai.nix.
-  modules.local-ai = {
+  services.local-ai = {
     enable = true;
     imageGen.enable = true;
     machines = [
@@ -129,17 +128,17 @@
     ];
   };
 
-  modules.silent-boot.enable = true;
-  # modules.secure-boot.enable = true;
+  boot.silent.enable = true;
+  # boot.secureBoot.enable = true;
   boot.loader.systemd-boot.enable = true;
 
   services.xserver.enable = true;
   # Default desktop: mango + DankMaterialShell + dms-greeter, DMS plugins and
   # their system-level backends (modules/nixos/desktop.nix).
-  modules.desktop.enable = true;
-  modules.desktop.dms.settings.batteryChargeLimit = 80;
-  modules.desktop.dms.pluginSettings.rogControl.chassis = "Platinum White";
-  modules.desktop.monitors = {
+  services.desktop.enable = true;
+  services.desktop.dms.settings.batteryChargeLimit = 80;
+  services.desktop.dms.pluginSettings.rogControl.chassis = "Platinum White";
+  services.desktop.monitors = {
     # eDP-1 on the iGPU, eDP-2 on the dGPU: matched by make/model instead.
     internal = {
       match = {
@@ -187,7 +186,7 @@
   # Face authentication (Gaze): sudo, polkit and the DMS lock screen, password
   # stays as fallback. The RGB and IR cameras share one USB id; for the IR
   # camera Gaze picks the mono (GREY) node of that device.
-  modules.face-auth = {
+  services.face-auth = {
     enable = true;
     irCamera = "usb:3277:0060";
     greeter = true; # dms-greeter face login + gnome-keyring unlock (run `gaze keyring` once)
@@ -213,7 +212,7 @@
     };
   };
 
-  modules.hs-fulda-vpn = {
+  networking.vpn.hs-fulda = {
     enable = true;
     address = [
       "10.248.0.9/19"

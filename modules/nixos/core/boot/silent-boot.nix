@@ -4,10 +4,10 @@ let
     mkEnableOption
     mkIf
     ;
-  cfg = config.modules.silent-boot;
+  cfg = config.boot.silent;
 in
 {
-  options.modules.silent-boot = {
+  options.boot.silent = {
     enable = mkEnableOption "silent boot (Plymouth, no console output)";
   };
 

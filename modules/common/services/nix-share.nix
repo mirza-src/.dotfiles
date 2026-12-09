@@ -14,7 +14,7 @@
 #   nix key convert-secret-to-public < /etc/nix/cache-priv-key.pem   # -> keys.<host>
 # and on every machine that uses a builder:
 #   ssh-keygen -t ed25519 -N "" -C "nix-builder@<host>" -f /etc/nix/builder_ed25519
-#   # the .pub goes into the builder's modules.nix-share.builder.serve.keys
+#   # the .pub goes into the builder's services.nix-share.builder.serve.keys
 {
   lib,
   config,
@@ -31,11 +31,11 @@ let
     mkOption
     types
     ;
-  cfg = config.modules.nix-share;
+  cfg = config.services.nix-share;
   peers = filterAttrs (name: key: name != hostname && key != "") cfg.cache.keys;
 in
 {
-  options.modules.nix-share = {
+  options.services.nix-share = {
     cache = {
       enable = mkEnableOption "serving and sharing /nix/store between machines";
 

@@ -1,4 +1,4 @@
-# NixOS half of modules.local-ai (catalog, llama-swap config and routes in
+# NixOS half of services.local-ai (catalog, llama-swap config and routes in
 # ../common/local-ai.nix): llama-swap with a GPU build of llama.cpp and
 # PyTorch (ComfyUI), the llama-models service that downloads the models
 # ahead of time, and Open WebUI.
@@ -17,7 +17,7 @@ let
     mkOption
     types
     ;
-  cfg = config.modules.local-ai;
+  cfg = config.services.local-ai;
 
   # nixpkgs built with CUDA, the configuration cache.nixos-cuda.org builds:
   # its llama.cpp and PyTorch come prebuilt from there instead of from a
@@ -37,7 +37,7 @@ let
   };
 in
 {
-  options.modules.local-ai = {
+  options.services.local-ai = {
     gpuAcceleration = mkOption {
       type = types.enum [
         "cuda"
@@ -55,12 +55,12 @@ in
       {
         assertions = [
           {
-            assertion = cfg.gpuAcceleration != "cuda" || config.modules.gpu.nvidia.enable;
-            message = "modules.local-ai.gpuAcceleration = \"cuda\" needs modules.gpu.nvidia.enable.";
+            assertion = cfg.gpuAcceleration != "cuda" || config.hardware.gpu.nvidia.enable;
+            message = "services.local-ai.gpuAcceleration = \"cuda\" needs hardware.gpu.nvidia.enable.";
           }
         ];
 
-        modules.local-ai = {
+        services.local-ai = {
           llamaCpp = llamaCppFor.${cfg.gpuAcceleration};
           modelDir = lib.mkDefault "/var/cache/llama-swap/models";
           comfyui = {

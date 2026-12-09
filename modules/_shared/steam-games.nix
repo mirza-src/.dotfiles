@@ -31,7 +31,7 @@
   ...
 }:
 let
-  cfg = config.modules.games;
+  cfg = config.programs.games;
 
   # steam-config-nix's NixOS and Home Manager patchers share one record per
   # Steam user of the keys they manage, and each removes what the other wrote
@@ -62,7 +62,7 @@ let
   };
 in
 {
-  options.modules.games = {
+  options.programs.games = {
     enable = lib.mkEnableOption "declared games: per-game Steam settings and installs";
 
     proton = lib.mkOption {
@@ -80,7 +80,7 @@ in
       };
       env = lib.mkOption {
         type = with lib.types; attrsOf str;
-        # MangoHud's Vulkan layer (in Steam's environment via modules.gaming)
+        # MangoHud's Vulkan layer (in Steam's environment via programs.gaming)
         default = {
           MANGOHUD = "1";
           MANGOHUD_CONFIG = "no_display";
@@ -136,7 +136,7 @@ in
             options.useDefaults = lib.mkOption {
               type = lib.types.bool;
               default = true;
-              description = "Apply `modules.games.defaults` (wrappers, env); off for tools like SteamVR.";
+              description = "Apply `programs.games.defaults` (wrappers, env); off for tools like SteamVR.";
             };
             config = lib.mkIf cfg.enable (
               lib.mkMerge [
@@ -154,7 +154,7 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    modules.games = {
+    programs.games = {
       list = lib.mapAttrs (_: app: { inherit (app) name library; }) (
         lib.filterAttrs (_: app: app.enable) config.programs.steam.config.apps
       );

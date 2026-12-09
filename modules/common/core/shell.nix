@@ -6,10 +6,10 @@
 # defaults to zsh.
 { lib, config, ... }:
 let
-  cfg = config.modules.shell;
+  cfg = config.programs.shell;
 in
 {
-  options.modules.shell.enable = lib.mkEnableOption "zsh as the system shell";
+  options.programs.shell.enable = lib.mkEnableOption "zsh as the system shell";
 
   config = lib.mkIf cfg.enable {
     programs.zsh.enable = true;

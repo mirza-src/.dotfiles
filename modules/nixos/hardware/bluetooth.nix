@@ -4,20 +4,8 @@
   config,
   ...
 }:
-let
-  inherit (lib)
-    mkEnableOption
-    mkIf
-    ;
-  cfg = config.modules.bluetooth;
-in
 {
-  options.modules.bluetooth = {
-    enable = mkEnableOption "sane bluetooth configuration";
-  };
-
-  config = mkIf cfg.enable {
-    hardware.bluetooth.enable = true;
+  config = lib.mkIf config.hardware.bluetooth.enable {
     hardware.bluetooth.settings = {
       General = {
         Enable = "Source,Sink,Media,Socket"; # Enabling A2DP Sink

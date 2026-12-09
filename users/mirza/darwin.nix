@@ -14,7 +14,7 @@ lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
     vlc-bin
     ghostty-bin
   ];
-  # Fonts come from the host on both platforms (modules.fonts).
+  # Fonts come from the host on both platforms (host.fonts).
 
   targets.darwin.defaults."com.apple.dock".persistent-apps =
     map (app: "${config.home.homeDirectory}/Applications/Home Manager Apps/${app}.app")

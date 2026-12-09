@@ -61,15 +61,15 @@ let
     types
     ;
 
-  cfg = config.modules.remote-desktop;
+  cfg = config.services.remote-desktop;
   cinnamon = cfg.desktops.cinnamon;
   gnome = cfg.desktops.gnome;
-  ts = config.modules.tailscale;
+  ts = config.services.tailscale;
   tailscale = lib.getExe config.services.tailscale.package;
   names = attrNames cfg.users;
 
   hostName = config.networking.hostName;
-  fqdn = "${hostName}.${ts.domain}";
+  fqdn = "${hostName}.${ts.tailnetDomain}";
 
   group = "remote-desktop"; # who may log in remotely
   tlsGroup = "remote-desktop-tls"; # who may read the certificate
@@ -176,7 +176,7 @@ let
 
   loginConfig = pkgs.writeText "remote-desktop-login.json" (
     builtins.toJSON {
-      title = config.modules.defaults.displayName or hostName;
+      title = config.host.displayName or hostName;
       keyFile = "${loginDir}/key";
       inherit tokenDir;
       socket = loginSocket;
@@ -274,7 +274,7 @@ let
   '';
 in
 {
-  options.modules.remote-desktop = {
+  options.services.remote-desktop = {
     enable = mkEnableOption "remote desktops for the listed users";
 
     users = mkOption {
@@ -410,21 +410,21 @@ in
     {
       assertions = [
         {
-          assertion = ts.enable && ts.domain != null;
-          message = "modules.remote-desktop needs modules.tailscale with a domain (for its certificate).";
+          assertion = ts.enable && ts.tailnetDomain != null;
+          message = "services.remote-desktop needs services.tailscale with a tailnetDomain (for its certificate).";
         }
         {
           assertion = cinnamon.enable || gnome.enable;
-          message = "modules.remote-desktop: enable at least one of desktops.cinnamon, desktops.gnome.";
+          message = "services.remote-desktop: enable at least one of desktops.cinnamon, desktops.gnome.";
         }
         {
           assertion =
             !(cfg.guacamole.enable && cfg.gateway.enable) || cfg.guacamole.publicPort != cfg.gateway.publicPort;
-          message = "modules.remote-desktop: guacamole and gateway need different Funnel ports.";
+          message = "services.remote-desktop: guacamole and gateway need different Funnel ports.";
         }
         {
           assertion = !cfg.guacamole.enable || cinnamon.enable;
-          message = "modules.remote-desktop.guacamole serves Cinnamon; enable desktops.cinnamon.";
+          message = "services.remote-desktop.guacamole serves Cinnamon; enable desktops.cinnamon.";
         }
       ];
 
@@ -627,7 +627,7 @@ in
       # and may identify it (X-Remote-Tailnet). Public: a localhost-only
       # site with just the login page and Guacamole, which Funnel forwards
       # to; never a Tailscale identity there.
-      modules.reverse-proxy = {
+      services.reverse-proxy = {
         enable = true;
         routes."/guacamole" = {
           to = "127.0.0.1:${toString cfg.guacamole.port}";
