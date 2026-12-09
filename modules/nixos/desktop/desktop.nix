@@ -46,6 +46,11 @@ let
       # apps can be tracked in dotfiles alongside dockConfigs.
       patch -d $out/share/quickshell/dms -p1 < ${../../../patches/dms-dock-pins-in-settings.patch}
     '';
+    # AudioService.qml shells out to `pactl` for card profile switching, sink
+    # port listing, and mono audio, so keep pulseaudio in DMS's own closure.
+    postFixup = (old.postFixup or "") + ''
+      wrapProgram $out/bin/dms --suffix PATH : ${lib.makeBinPath [ pkgs.pulseaudio ]}
+    '';
   });
   dmsPlugins = inputs.dms-plugin-registry.packages.${system};
 

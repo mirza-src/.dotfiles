@@ -38,6 +38,7 @@ in
     environment.systemPackages = with pkgs; [
       alsa-utils
       pavucontrol
+      pulseaudio # pactl
       easyeffects
       rnnoise-plugin
     ];
