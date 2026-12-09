@@ -252,6 +252,38 @@
     }/obsidian"
   '';
 
+  # Bitwarden's data.json mixes UI settings with the encrypted vault/tokens,
+  # so keep it local and merge only our non-secret SSH agent settings in place.
+  home.activation.bitwardenSettings = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+    if [[ ! -v DRY_RUN ]]; then
+      bw_file="${
+        if pkgs.stdenv.hostPlatform.isDarwin then
+          "${config.home.homeDirectory}/Library/Application Support"
+        else
+          config.xdg.configHome
+      }/Bitwarden/data.json"
+      mkdir -p "$(dirname "$bw_file")"
+      if [ ! -s "$bw_file" ]; then
+        printf '{}\n' > "$bw_file"
+        chmod 0600 "$bw_file"
+      fi
+      (
+        bw_tmp="$(mktemp "$(dirname "$bw_file")/.data.json.XXXXXX")"
+        trap 'rm -f "$bw_tmp"' EXIT
+        chmod 0600 "$bw_tmp"
+        ${lib.getExe pkgs.jq} '
+          .global_desktopSettings_sshAgentEnabled = true
+          | reduce ((.global_account_accounts // {}) | keys[]) as $id (.;
+              .["user_\($id)_desktopSettings_sshAgentRememberAuthorizations"] = "rememberUntilLock"
+            )
+        ' "$bw_file" > "$bw_tmp"
+        if ! cmp -s "$bw_tmp" "$bw_file"; then
+          mv -f "$bw_tmp" "$bw_file"
+        fi
+      )
+    fi
+  '';
+
   home.packages = with pkgs; [
     wget
     curl
