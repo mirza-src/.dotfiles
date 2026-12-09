@@ -38,5 +38,47 @@
       ],
       "command": "chronicle"
     }
+  },
+  "auto_install_extensions": {
+    "ansible": true,
+    "basher": true,
+    "docker-compose": true,
+    "dockerfile": true,
+    "env": true,
+    "git-firefly": true,
+    "helm": true,
+    "ini": true,
+    "json5": true,
+    "make": true,
+    "meson": true,
+    "nix": true,
+    "proto": true,
+    "qml": true,
+    "sql": true,
+    "toml": true
+  },
+  "languages": {
+    "Nix": {
+      "language_servers": [
+        "nixd",
+        "!nil"
+      ],
+      "formatter": {
+        "external": {
+          "command": "nixfmt"
+        }
+      }
+    }
+  },
+  "lsp": {
+    "nixd": {
+      "initialization_options": {
+        "formatting": {
+          "command": [
+            "nixfmt"
+          ]
+        }
+      }
+    }
   }
 }
