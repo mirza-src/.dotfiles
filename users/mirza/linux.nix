@@ -58,6 +58,11 @@ lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
     settings = {
       # 0: ask before drafting each finished effort; raise to auto-draft.
       maxOpenDrafts = 0;
+      # Coding agent used for drafting, PR comments, Voice Guide learning and interviews.
+      agent = {
+        kind = "agy";
+        model = "gemini-4-neon-medium";
+      };
       # Draft PR previews, served by Caddy on legion (hosts/nixos/legion).
       previewDir = "/var/lib/blog-preview";
       previewURL = "https://legion.tailc4d4bc.ts.net/blog-preview";
