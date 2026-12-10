@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "enabledPlugins": {
+    "gs-appdev@synced": false,
+    "gs-base@synced": false,
+    "gs-dev@synced": false,
+    "gs-godev@synced": false,
+    "gs-marge@synced": false,
+    "gs-memory@synced": false,
+    "gs-plans@synced": false,
+    "gs-releases@synced": false,
+    "gs-security@synced": false,
+    "gs-sre@synced": false
+  }
+}
