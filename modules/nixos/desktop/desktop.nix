@@ -421,6 +421,13 @@ in
         ln -s ${omdrop}/share/mime/packages/netmojo.omdrop-webloc.xml $out/share/mime/packages/
       '')
       peripheral-config # keyboard/mouse configurator apps (see Peripherals)
+      # Bitwarden's "unlock with system authentication" polkit action. The app
+      # comes from home-manager, whose profile polkit never reads; Bitwarden's
+      # own fallback (pkexec-writing it to /usr/share) can't work on NixOS.
+      (runCommand "bitwarden-polkit-policy" { } ''
+        install -Dm644 -t $out/share/polkit-1/actions \
+          ${bitwarden-desktop}/share/polkit-1/actions/com.bitwarden.Bitwarden.policy
+      '')
     ];
 
     # Tray applets other modules install (Cinnamon for xrdp, printing):
