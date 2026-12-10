@@ -66,6 +66,7 @@
   programs.workstation.enable = true;
   programs.dev.enable = true;
   programs.onepassword.enable = true;
+  programs.met3d.enable = true;
 
   hardware.audio.enable = true;
   hardware.bluetooth.enable = true;

@@ -51,24 +51,24 @@
 
   services.desktop.enable = true;
   virtualisation.workstation.enable = true;
+  programs.met3d = {
+    enable = true;
+    sharedDir = "/mnt/shared/met3d";
+  };
 
   # Windows on the 4TB Fanxiang NVMe (modules/nixos/storage/windows.nix): mount privately
   # and bind-mount C:\Shared to /mnt/shared so Windows system dirs stay hidden.
   # ntfs3 gives the whole disk (and its binds) one mode, so the disk sits in a
   # root-only directory instead: users can't reach it, /mnt/shared bypasses it.
   # ~/Shared links to it for every user (file managers don't list bind mounts).
-  # Met.3D's working dir is hardcoded to ~/met3d, so that links to one shared
-  # folder too.
   # Everyone edits everything in /mnt/shared: bindfs makes it group users,
   # group read-write. Games/ is a plain bind over it so Steam skips FUSE; there
   # the umask below keeps what Steam writes group-writable.
   systemd.tmpfiles.rules = [
     "d /mnt/.windows 0700 root root -"
-    "d /mnt/shared/met3d 0775 root users -"
   ]
   ++ lib.concatMap (user: [
     "L ${user.home}/Shared - - - - /mnt/shared"
-    "L ${user.home}/met3d - - - - /mnt/shared/met3d"
   ]) (lib.attrValues (lib.filterAttrs (_: user: user.isNormalUser) config.users.users));
   storage.windows.mounts.ntfs.windows = {
     device = "/dev/disk/by-uuid/1A0AB3AA0AB380F5";

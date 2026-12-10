@@ -79,7 +79,7 @@
   specialisation = {
     study.configuration = {
       xdg.dataFile."home-manager/profile".text = "study";
-      home.packages = [ pkgs.moodle-dl ] ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.met3d ];
+      home.packages = [ pkgs.moodle-dl ];
     };
 
     work.configuration = {
