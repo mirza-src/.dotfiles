@@ -49,7 +49,27 @@ let
   );
   # Shell lines setting each session variable, from a (name: value: line).
   exports = line: lib.concatLines (mapAttrsToList line sessionVars);
-  posixExport = n: v: ''export ${n}="${v}"'';
+  # SSH_AUTH_SOCK keeps an agent forwarded over SSH (`ssh -A`, as `deploy`
+  # uses for sudo), like Home Manager's own sshAuthSock default.
+  forwarded = n: n == "SSH_AUTH_SOCK";
+  posixExport =
+    n: v:
+    if forwarded n then
+      ''[ -n "$SSH_CONNECTION" ] && [ -n "$SSH_AUTH_SOCK" ] || export ${n}="${v}"''
+    else
+      ''export ${n}="${v}"'';
+  fishExport =
+    n: v:
+    if forwarded n then
+      ''test -n "$SSH_CONNECTION" -a -n "$SSH_AUTH_SOCK"; or set -gx ${n} "${v}"''
+    else
+      ''set -gx ${n} "${v}"'';
+  nuExport =
+    n: v:
+    if forwarded n then
+      ''if ($env.SSH_CONNECTION? | is-empty) or ($env.SSH_AUTH_SOCK? | is-empty) { $env.${n} = "${v}" }''
+    else
+      ''$env.${n} = "${v}"'';
 in
 {
   options.programs.profile-switch = {
@@ -123,7 +143,10 @@ in
     home.packages = [ profile ];
 
     # Session switches: their variable names the link everywhere.
-    home.sessionVariables = sessionVars;
+    # (hm-session-vars.sh exports unconditionally, so the guarded ones go
+    # into sessionVariablesExtra.)
+    home.sessionVariables = lib.filterAttrs (n: _: !forwarded n) sessionVars;
+    home.sessionVariablesExtra = exports (n: v: lib.optionalString (forwarded n) (posixExport n v));
     # SSH agent modules (services.ssh-agent, ...) set SSH_AUTH_SOCK through
     # sshAuthSock in .zshenv/.zprofile, bash's profile and a systemd unit,
     # so non-interactive shells (AI agents, scripts) and the systemd/D-Bus
@@ -131,18 +154,18 @@ in
     sshAuthSock.initialization = lib.mkIf (sessionVars ? SSH_AUTH_SOCK) (
       lib.mkForce {
         bash = posixExport "SSH_AUTH_SOCK" sessionVars.SSH_AUTH_SOCK;
-        fish = ''set -x SSH_AUTH_SOCK "${sessionVars.SSH_AUTH_SOCK}"'';
-        nushell = ''$env.SSH_AUTH_SOCK = "${sessionVars.SSH_AUTH_SOCK}"'';
+        fish = fishExport "SSH_AUTH_SOCK" sessionVars.SSH_AUTH_SOCK;
+        nushell = nuExport "SSH_AUTH_SOCK" sessionVars.SSH_AUTH_SOCK;
       }
     );
     # ...and again last in each shell's init, over whatever set it in
     # between (services.ssh-agent sets SSH_AUTH_SOCK there, for example).
     programs.bash.initExtra = lib.mkIf (sessionVars != { }) (lib.mkOrder 2000 (exports posixExport));
     programs.fish.interactiveShellInit = lib.mkIf (sessionVars != { }) (
-      lib.mkOrder 2000 (exports (n: v: ''set -gx ${n} "${v}"''))
+      lib.mkOrder 2000 (exports fishExport)
     );
     programs.nushell.extraConfig = lib.mkIf (sessionVars != { }) (
-      lib.mkOrder 2000 (exports (n: v: ''$env.${n} = "${v}"''))
+      lib.mkOrder 2000 (exports nuExport)
     );
     systemd.user.sessionVariables = lib.mkIf pkgs.stdenv.hostPlatform.isLinux sessionVars;
     launchd.agents = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin (
