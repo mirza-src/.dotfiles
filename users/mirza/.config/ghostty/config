@@ -41,7 +41,7 @@ gtk-titlebar = false
 
 # Shell integration
 shell-integration = detect
-shell-integration-features = cursor,sudo,title,no-cursor
+shell-integration-features = cursor,sudo,title,no-cursor,ssh-env,ssh-terminfo
 keybind = shift+enter=text:\n
 
 # Rando stuff
