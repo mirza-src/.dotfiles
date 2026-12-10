@@ -34,22 +34,6 @@ in
           "libvirtd"
         ];
       };
-
-      maira = {
-        isNormalUser = true;
-        description = "Maira Tariq";
-        uid = 1001;
-        autoSubUidGidRange = true;
-        initialPassword = "password"; # Change this on first login
-        extraGroups = [
-          "networkmanager"
-          "docker"
-          "podman"
-          "input"
-          "audio"
-          "video"
-        ];
-      };
     };
   };
 }

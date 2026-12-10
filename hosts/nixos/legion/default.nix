@@ -160,7 +160,7 @@
         priority = 1000;
         tailscaleLogin = "mirzaesaaf@gmail.com";
       };
-      maira.priority = 100;
+      maira = { };
       nirj = { };
       nhi = { };
     };
