@@ -31,6 +31,19 @@ in
         enable = true;
         plugins = [ "fzf" ];
       };
+      # Remote hosts rarely ship kitty's terminfo; `kitten ssh` copies it over
+      # (Ghostty does the same through its ssh-terminfo integration). A
+      # function, not an alias, so zsh keeps ssh's own completion; piped or
+      # scripted runs get plain ssh.
+      initContent = ''
+        ssh() {
+          if [[ $TERM == xterm-kitty && -t 0 && -t 1 ]]; then
+            kitten ssh "$@"
+          else
+            command ssh "$@"
+          fi
+        }
+      '';
     };
     programs.dircolors.enable = true; # coloured ls
 
