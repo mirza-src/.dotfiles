@@ -1,12 +1,24 @@
+diff --git a/docs/bindings/keys.md b/docs/bindings/keys.md
+index aa18754..6d7964d 100644
+--- a/docs/bindings/keys.md
++++ b/docs/bindings/keys.md
+@@ -163,6 +163,7 @@ bindr=Super,Super_L,spawn,rofi -show run
+ | `comboview` | `mask` | View multiple tags simultaneously. Accepts a [tag mask](/wm/bindings/keys#tag-mask-format) (typically built by pressing keys, e.g., `1|3`). |
+ | `focusmon` | `left/right/up/down/next/prev/monitor_spec` | Focus monitor by direction, by cycling to the next or previous monitor (`next`/`prev`), or by [monitor spec](/wm/configuration/monitors#monitor-spec-format). |
+ | `tagmon` | `left/right/up/down/next/prev/monitor_spec,[keeptag]` | Move window to monitor by direction, by cycling to the next or previous monitor (`next`/`prev`), or by [monitor spec](/wm/configuration/monitors#monitor-spec-format). `keeptag` is 0 or 1. |
++| `movetagmon` | `left/right/up/down/next/prev/monitor_spec` | Move the current tag (all its windows and layout) to another monitor by direction, by cycling (`next`/`prev`), or by [monitor spec](/wm/configuration/monitors#monitor-spec-format). |
+ 
+ #### Tag Mask Format
+ 
 diff --git a/docs/configuration/miscellaneous.md b/docs/configuration/miscellaneous.md
-index 7ffcc19..f446568 100644
+index 7ffcc19..d5c8bf4 100644
 --- a/docs/configuration/miscellaneous.md
 +++ b/docs/configuration/miscellaneous.md
 @@ -38,6 +38,7 @@ description: Advanced settings for XWayland, focus behavior, and system integrat
  | `exchange_cross_monitor` | `0` | Allow the `exchange_client` and `move_client` dispatchers to reach across monitor boundaries. With `exchange_client` the two windows swap monitors; with `move_client` the window moves onto the monitor holding the neighbor (or lying in the move direction when there is none) and is inserted in front of or behind that neighbor instead of swapping with it. While disabled, both dispatchers keep the windows on the current monitor. |
  | `focus_cross_tag` | `0` | Allow directional focus to cross into other tags. |
  | `view_current_to_back` | `0` | Toggling the current tag switches back to the previously viewed tag. |
-+| `global_tags` | `0` | Tags are shared by all monitors instead of each monitor having its own: a tag lives on one monitor (the one with windows on it, else the one showing it). `view` and `tag` go to the tag on its monitor, moving focus and, with `warp_cursor`, the pointer there; a tag nobody uses opens on the focused monitor. A new monitor starts on the lowest unused tag. |
++| `global_tags` | `0` | Tags are shared by all monitors instead of each monitor having its own: a tag lives on one monitor (the one with windows on it, else the one showing it). `view` and `tag` go to the tag on its monitor, moving focus and, with `warp_cursor`, the pointer there; a tag nobody uses opens on the focused monitor. `viewtoleft` and `viewtoright` skip tags owned by other monitors; `movetagmon` moves the current tag to another monitor. A new monitor starts on the lowest unused tag. |
  | `scratchpad_cross_monitor` | `0` | Share the scratchpad pool across all monitors. |
  | `special_tag_cross_monitor` | `0` | Migrate windows on other monitors' special tags to the monitor where the special tag is activated, copying their special-tag layout. Floating windows are rescaled and centered for the target monitor. |
  | `single_scratchpad` | `1` | Only allow one scratchpad (named or standard) to be visible at a time. |
@@ -22,19 +34,49 @@ index 648d4d1..76f2e96 100644
  	int32_t no_border_when_single;
  	int32_t no_radius_when_single;
  	int32_t monocle_no_border;
+diff --git a/include/mango/dispatch/bind.h b/include/mango/dispatch/bind.h
+index 9366193..da46e18 100644
+--- a/include/mango/dispatch/bind.h
++++ b/include/mango/dispatch/bind.h
+@@ -69,6 +69,7 @@ int32_t toggle_maximize_screen(const Arg *arg);
+ int32_t toggle_gaps(const Arg *arg);
+ int32_t toggle_group_bar(const Arg *arg);
+ int32_t tag_monitor(const Arg *arg);
++int32_t move_tag_monitor(const Arg *arg);
+ int32_t spawn(const Arg *arg);
+ int32_t spawn_shell(const Arg *arg);
+ int32_t spawn_on_empty(const Arg *arg);
 diff --git a/include/mango/manage/monitor.h b/include/mango/manage/monitor.h
-index 0431ac0..f9e1c20 100644
+index 0431ac0..ad60a16 100644
 --- a/include/mango/manage/monitor.h
 +++ b/include/mango/manage/monitor.h
-@@ -130,6 +130,8 @@ bool is_special_active(const Monitor *m);
+@@ -130,6 +130,9 @@ bool is_special_active(const Monitor *m);
  uint32_t get_mon_curtag(const Monitor *m);
  bool special_has_clients(const Monitor *m);
  uint32_t get_monitor_active_tagset(const Monitor *m);
 +Monitor *global_tag_owner(uint32_t mask, const Monitor *skip);
 +uint32_t global_tag_free(const Monitor *skip);
++uint32_t global_tag_fallback(const Monitor *m, uint32_t exclude);
  Monitor *monitor_from_direction(enum wlr_direction dir);
  Monitor *monitor_from_cycle(int32_t dir);
  bool is_scroller_layout(Monitor *m);
+diff --git a/src/config/binding_parse.c b/src/config/binding_parse.c
+index 06732c4..352044a 100644
+--- a/src/config/binding_parse.c
++++ b/src/config/binding_parse.c
+@@ -743,6 +743,12 @@ FuncType parse_func_name(char *func_name, Arg *arg, char *arg_value,
+ 		if ((*arg).i == UNDIR) {
+ 			(*arg).v = strdup(arg_value);
+ 		};
++	} else if (strcmp(func_name, "movetagmon") == 0) {
++		func = move_tag_monitor;
++		(*arg).i = parse_monitor_arg(arg_value);
++		if ((*arg).i == UNDIR) {
++			(*arg).v = strdup(arg_value);
++		}
+ 	} else if (strcmp(func_name, "incgaps") == 0) {
+ 		func = increase_gaps;
+ 		(*arg).i = atoi(arg_value);
 diff --git a/src/config/option_defs.c b/src/config/option_defs.c
 index e493b46..c582c44 100644
 --- a/src/config/option_defs.c
@@ -65,7 +107,7 @@ index e493b46..c582c44 100644
  	config.float_full_to_top = CLAMP_INT(config.float_full_to_top, 0, 1);
  	config.snap_distance = CLAMP_INT(config.snap_distance, 0, 99999);
 diff --git a/src/dispatch/bind.c b/src/dispatch/bind.c
-index f95a412..3037dad 100644
+index f95a412..1fad795 100644
 --- a/src/dispatch/bind.c
 +++ b/src/dispatch/bind.c
 @@ -40,11 +40,58 @@
@@ -189,42 +231,166 @@ index f95a412..3037dad 100644
  	tag_client(arg, target_client);
  	return 0;
  }
-@@ -1546,29 +1605,7 @@ int32_t tag_monitor(const Arg *arg) {
+@@ -1546,29 +1605,75 @@ int32_t tag_monitor(const Arg *arg) {
  		return 0;
  
  	uint32_t newtags = arg->ui ? arg->ui : arg->i2 ? c->tags : 0;
 -	uint32_t target;
--
++	tag_client_to_monitor(c, m, newtags);
++	return 0;
++}
+ 
 -	if (c->mon == m) {
 -		client_switch_view(&(Arg){.ui = newtags}, true);
 -		return 0;
--	}
--
++static Monitor *resolve_monitor_arg(const Arg *arg) {
++	Monitor *cm = NULL;
++
++	if (arg->i == MON_NEXT || arg->i == MON_PREV)
++		return monitor_from_cycle(arg->i);
++	if (arg->i != UNDIR)
++		return monitor_from_direction(arg->i);
++	if (!arg->v)
++		return NULL;
++
++	wl_list_for_each(cm, &server.monitors, link) {
++		if (!cm->wlr_output->enabled)
++			continue;
++		if (match_monitor_spec(arg->v, cm))
++			return cm;
+ 	}
++	return NULL;
++}
+ 
 -	if (!client_set_monitor_adapted(c, m, newtags, true))
--		return 0;
--
++int32_t move_tag_monitor(const Arg *arg) {
++	Monitor *src = server.selected_monitor;
++	if (!src || !src->wlr_output->enabled || !src->pertag || src->isoverview ||
++		workspace_overview_is_active_on(src) || is_special_active(src))
+ 		return 0;
+ 
 -	set_selected_monitor(c->mon);
 -	target = get_tags_first_tag(c->tags);
--
++	uint32_t mask = get_monitor_active_tagset(src);
++	if (!mask || (mask & TAGMASK) != mask || __builtin_popcount(mask) != 1)
++		return 0;
+ 
 -	client_switch_view(&(Arg){.ui = target}, true);
 -	client_focus(c, 1);
 -	if (c->isfloating) {
 -		resize(c, c->geom, (ResizeOpts){.interact = 1});
 -	} else {
 -		arrange(server.selected_monitor, false, false);
--	}
++	Monitor *dst = resolve_monitor_arg(arg);
++	if (!dst || !dst->wlr_output->enabled || !dst->pertag || dst == src ||
++		dst->isoverview || workspace_overview_is_active_on(dst))
++		return 0;
++
++	Client *focused =
++		(src->sel && !src->sel->iskilling && !src->sel->isglobal &&
++		 !src->sel->is_in_scratchpad && (src->sel->tags & mask))
++			? src->sel
++			: NULL;
++
++	uint32_t tag_num = (uint32_t)__builtin_ctz(mask) + 1;
++	monitor_copy_tag_layout(dst, src, tag_num);
++
++	Client *c, *tmp;
++	wl_list_for_each_safe(c, tmp, &server.clients, link) {
++		if (c->mon != src || c->iskilling || c->isglobal ||
++			c->is_in_scratchpad || !(c->tags & mask))
++			continue;
++		if (client_set_monitor_adapted(c, dst, mask, false) && c->isfloating) {
++			resize(c, c->geom, (ResizeOpts){.interact = 1});
++		}
+ 	}
 -	if (config.warpcursor) {
 -		pointer_warp_to_monitor(c->mon);
--	}
-+	tag_client_to_monitor(c, m, newtags);
++
++	client_view_on_monitor(&(Arg){.ui = mask}, true, dst, false);
++
++	uint32_t fallback = global_tag_fallback(src, mask);
++	if (fallback) {
++		client_view_on_monitor(&(Arg){.ui = fallback}, false, src, false);
++	} else {
++		arrange(src, false, false);
+ 	}
++
++	focus_monitor_to(dst, (focused && focused->mon == dst) ? focused : NULL);
++	arrange(dst, false, false);
++	printstatus(IPC_WATCH_ARRANGGE);
  	return 0;
  }
  
+@@ -2067,6 +2172,63 @@ bool view_shift_tag(const Arg *arg, int dir) {
+ 	cur = get_tags_first_tag_num(m->tagset[m->seltags]);
+ 	last = config.tag_gather ? tag_gather_last_tag_num(m)
+ 							 : (uint32_t)config.tag_num;
++
++	if (config.global_tags) {
++		if (!cur)
++			return false;
++
++		uint32_t n = 0;
++		bool found = false;
++
++		if (dir < 0) {
++			for (n = cur - 1; n >= 1; n--) {
++				if (!global_tag_owner(1u << (n - 1), m)) {
++					found = true;
++					break;
++				}
++			}
++			if (!found && config.tag_carousel) {
++				for (n = last; n > cur; n--) {
++					if (!global_tag_owner(1u << (n - 1), m)) {
++						found = true;
++						wrapped = true;
++						break;
++					}
++				}
++			}
++		} else {
++			for (n = cur + 1; n <= last; n++) {
++				if (!global_tag_owner(1u << (n - 1), m)) {
++					found = true;
++					break;
++				}
++			}
++			if (!found && config.tag_carousel) {
++				for (n = 1; n < cur; n++) {
++					if (!global_tag_owner(1u << (n - 1), m)) {
++						found = true;
++						wrapped = true;
++						break;
++					}
++				}
++			}
++		}
++
++		if (!found)
++			return false;
++
++		target = (1u << (n - 1)) & TAGMASK;
++		if (target == (m->tagset[m->seltags] & TAGMASK))
++			return false;
++
++		if (wrapped)
++			m->carousel_anim_dir = dir < 0 ? -1 : 1;
++
++		client_switch_view(&(Arg){.ui = target, .i = 0}, true);
++		m->carousel_anim_dir = 0;
++		return true;
++	}
++
+ 	target = m->tagset[m->seltags];
+ 
+ 	if (dir < 0) {
 diff --git a/src/manage/monitor.c b/src/manage/monitor.c
-index e90f11b..93622fb 100644
+index e90f11b..552383a 100644
 --- a/src/manage/monitor.c
 +++ b/src/manage/monitor.c
-@@ -86,6 +86,46 @@ uint32_t get_monitor_active_tagset(const Monitor *m) {
+@@ -86,6 +86,82 @@ uint32_t get_monitor_active_tagset(const Monitor *m) {
  	return m->tagset[m->seltags];
  }
  
@@ -232,7 +398,8 @@ index e90f11b..93622fb 100644
 +static bool monitor_has_clients_on(const Monitor *m, uint32_t mask) {
 +	Client *c;
 +	wl_list_for_each(c, &server.clients, link) {
-+		if (c->mon == m && !c->iskilling && (c->tags & mask))
++		if (c->mon == m && !c->iskilling && !c->isglobal &&
++			!c->is_in_scratchpad && (c->tags & mask))
 +			return true;
 +	}
 +	return false;
@@ -268,10 +435,45 @@ index e90f11b..93622fb 100644
 +	return 0;
 +}
 +
++// global_tags: pick a single regular tag for m to show after moving `exclude`
++// away. Prefers m's previous tag if m has clients on it, else another tag with
++// clients on m, else m's previous tag if unused globally, else the lowest
++// globally free tag (0 if none available).
++uint32_t global_tag_fallback(const Monitor *m, uint32_t exclude) {
++	if (!m || !m->pertag)
++		return 0;
++
++	uint32_t prev = m->tagset[m->seltags ^ 1] & TAGMASK;
++	bool prev_valid = prev && prev != exclude &&
++					  __builtin_popcount(prev) == 1 &&
++					  !global_tag_owner(prev, m);
++
++	if (prev_valid && monitor_has_clients_on(m, prev))
++		return prev;
++
++	for (int32_t i = 0; i < config.tag_num; i++) {
++		uint32_t bit = 1U << i;
++		if (bit != exclude && monitor_has_clients_on(m, bit) &&
++			!global_tag_owner(bit, m))
++			return bit;
++	}
++
++	if (prev_valid)
++		return prev;
++
++	for (int32_t i = 0; i < config.tag_num; i++) {
++		uint32_t bit = 1U << i;
++		if (bit != exclude && !global_tag_owner(bit, m))
++			return bit;
++	}
++
++	return 0;
++}
++
  Monitor *monitor_from_direction(enum wlr_direction dir) {
  	struct wlr_output *next;
  	if (!wlr_output_layout_get(server.output_layout,
-@@ -858,8 +898,13 @@ void handle_new_output(struct wl_listener *listener, void *data) {
+@@ -858,8 +934,13 @@ void handle_new_output(struct wl_listener *listener, void *data) {
  		memset(server.chvt_backup_monitor_name, 0,
  			   sizeof(server.chvt_backup_monitor_name));
  	} else {
