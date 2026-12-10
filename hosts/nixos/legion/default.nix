@@ -1,6 +1,8 @@
 # Lenovo Legion Tower 7i: i7-13700KF (no iGPU), RTX 4080, 64 GB.
 # NixOS on the 2TB Samsung PM9A1 (managed by disko), Windows on the 4TB Fanxiang.
 {
+  config,
+  lib,
   inputs,
   ...
 }:
@@ -51,9 +53,18 @@
 
   # Windows on the 4TB Fanxiang NVMe (modules/nixos/storage/windows.nix): mount privately
   # and bind-mount C:\Shared to /mnt/shared so Windows system dirs stay hidden.
+  # ntfs3 gives the whole disk (and its binds) one mode, so the disk sits in a
+  # root-only directory instead: users can't reach it, /mnt/shared bypasses it.
+  # ~/Shared links to it for every user (file managers don't list bind mounts).
+  systemd.tmpfiles.rules = [
+    "d /mnt/.windows 0700 root root -"
+  ]
+  ++ lib.concatMap (user: [
+    "L ${user.home}/Shared - - - - /mnt/shared"
+  ]) (lib.attrValues (lib.filterAttrs (_: user: user.isNormalUser) config.users.users));
   storage.windows.mounts.ntfs.windows = {
     device = "/dev/disk/by-uuid/1A0AB3AA0AB380F5";
-    mountPoint = "/mnt/.windows";
+    mountPoint = "/mnt/.windows/disk";
     binds."/mnt/shared" = "Shared";
   };
 
@@ -125,7 +136,11 @@
 
   # Previews of the blog's draft PRs, built by chronicle (users/mirza/linux.nix)
   # and served tailnet-only at https://legion.<tailnet>/blog-preview/.
-  systemd.tmpfiles.rules = [ "d /var/lib/blog-preview 0755 mirza users -" ];
+  systemd.tmpfiles.settings.blog-preview."/var/lib/blog-preview".d = {
+    mode = "0755";
+    user = "mirza";
+    group = "users";
+  };
   services.reverse-proxy.extraConfig = ''
     redir /blog-preview /blog-preview/
     handle_path /blog-preview/* {
