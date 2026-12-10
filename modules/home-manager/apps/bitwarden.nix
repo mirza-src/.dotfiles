@@ -36,10 +36,23 @@ in
           bw_tmp="$(mktemp "$(dirname "$bw_file")/.data.json.XXXXXX")"
           trap 'rm -f "$bw_tmp"' EXIT
           chmod 0600 "$bw_tmp"
+          # Tray icon, start hidden in it, close to it; start at login (the
+          # entry itself is below); browser integration (writes the Firefox
+          # native-messaging manifest on start); "Unlock with system
+          # authentication", prompted for on launch. Unlocking with it after
+          # an app restart still needs "Require password on app start" turned
+          # off once in the app: that enrolls the vault key (needs it unlocked).
           ${lib.getExe pkgs.jq} '
             .global_desktopSettings_sshAgentEnabled = true
+            | .global_desktopSettings_trayEnabled = true
+            | .global_desktopSettings_startToTray = true
+            | .global_desktopSettings_closeToTray = true
+            | .global_desktopSettings_openAtLogin = true
+            | .global_desktopSettings_browserIntegrationEnabled = true
             | reduce ((.global_account_accounts // {}) | keys[]) as $id (.;
                 .["user_\($id)_desktopSettings_sshAgentRememberAuthorizations"] = "rememberUntilLock"
+                | .["user_\($id)_biometricSettings_biometricUnlockEnabled"] = true
+                | .["user_\($id)_biometricSettings_promptAutomatically"] = true
               )
           ' "$bw_file" > "$bw_tmp"
           if ! cmp -s "$bw_tmp" "$bw_file"; then
@@ -48,6 +61,27 @@ in
         )
       fi
     '';
+
+    # Start at login. Bitwarden writes this entry itself with its store path
+    # baked in (stale after an update), so own it. It starts after DMS: a tray
+    # icon registered before the StatusNotifierWatcher exists never shows.
+    xdg.configFile = lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
+      "autostart/bitwarden.desktop" = {
+        force = true;
+        text = ''
+          [Desktop Entry]
+          Type=Application
+          Name=Bitwarden
+          Exec=${lib.getExe' pkgs.bitwarden-desktop "bitwarden"} --autostart
+          StartupNotify=false
+          Terminal=false
+        '';
+      };
+      "systemd/user/app-bitwarden@autostart.service.d/after-shell.conf".text = ''
+        [Unit]
+        After=dms.service
+      '';
+    };
 
     # SSH agent: one stable socket (~/.ssh/agent.sock) for every shell and GUI
     # app, linked to the chosen agent with `profile ssh <agent>`.
