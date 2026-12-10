@@ -221,6 +221,22 @@ let
         fi
       }
 
+      # Claude Code names a project's directory after its path: ~/x is
+      # -home-mirza-x on Linux, -Users-mirza-x on the Mac. Only -home-* syncs;
+      # on the Mac each gets its local name as a symlink, and a project first
+      # opened there moves over to its -home- name.
+      claude_links() {
+        local p=$home/.claude/projects u=''${home##*/} e h
+        for e in "$p/-Users-$u"*; do
+          h=$p/-home-$u''${e##*/-Users-"$u"}
+          [[ -L $e || -e $h ]] || mv "$e" "$h"
+        done
+        for h in "$p/-home-$u"*; do
+          e=$p/-Users-$u''${h##*/-home-"$u"}
+          [[ -e $e ]] || ln -sfn "''${h##*/}" "$e"
+        done
+      }
+
       api() {
         local method=$1 path=$2
         shift 2
@@ -297,6 +313,8 @@ let
             api POST "db/scan?folder=$id" >/dev/null || true
           fi
         done
+
+        if [[ $home == /Users/* ]]; then claude_links; fi
       }
 
       push() {
@@ -393,6 +411,7 @@ in
         claude = {
           path = ".claude";
           ignores = [
+            "/projects/-Users-*" # Mac names for -home-* projects (claude_links)
             "/.credentials.json" # OAuth tokens rotate: log in on each machine
             "/backups" # of ~/.claude.json, which is rewritten by every instance
             "/profile.json" # profile-switch link into this host's store
