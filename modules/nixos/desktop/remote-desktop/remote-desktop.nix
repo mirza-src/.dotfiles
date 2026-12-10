@@ -531,6 +531,17 @@ in
         '';
       };
       users.users.xrdp.extraGroups = [ tlsGroup ];
+      # csd-color registers xrdp's virtual monitor with colord at login;
+      # remote sessions aren't "local active", so polkit wanted an admin
+      # password for it (asking for the wheel user's, whoever logged in).
+      security.polkit.extraConfig = ''
+        polkit.addRule(function(action, subject) {
+          if (action.id.indexOf("org.freedesktop.color-manager.") == 0 &&
+              subject.isInGroup("${group}")) {
+            return polkit.Result.YES;
+          }
+        });
+      '';
       systemd.services.xrdp = {
         wants = [ "remote-desktop-tls.service" ];
         after = [ "remote-desktop-tls.service" ];
