@@ -134,6 +134,8 @@
         tailscaleLogin = "mirzaesaaf@gmail.com";
       };
       maira.priority = 100;
+      nirj = { };
+      nhi = { };
     };
     guacamole.enable = true;
   };
