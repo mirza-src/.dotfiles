@@ -144,6 +144,8 @@ in
       modulePath = "${config.security.pam.package}/lib/security/pam_exec.so";
       args = [
         "quiet"
+        # As root: sshd's /proc/<pid>/exe is unreadable to the calling user.
+        "seteuid"
         (lib.getExe pamSudoNonInteractiveSsh)
       ];
     };
