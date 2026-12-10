@@ -3,6 +3,7 @@
 {
   config,
   lib,
+  pkgs,
   inputs,
   ...
 }:
@@ -58,6 +59,9 @@
   # ~/Shared links to it for every user (file managers don't list bind mounts).
   # Met.3D's working dir is hardcoded to ~/met3d, so that links to one shared
   # folder too.
+  # Everyone edits everything in /mnt/shared: bindfs makes it group users,
+  # group read-write. Games/ is a plain bind over it so Steam skips FUSE; there
+  # the umask below keeps what Steam writes group-writable.
   systemd.tmpfiles.rules = [
     "d /mnt/.windows 0700 root root -"
     "d /mnt/shared/met3d 0775 root users -"
@@ -69,8 +73,31 @@
   storage.windows.mounts.ntfs.windows = {
     device = "/dev/disk/by-uuid/1A0AB3AA0AB380F5";
     mountPoint = "/mnt/.windows/disk";
-    binds."/mnt/shared" = "Shared";
+    binds."/mnt/shared" = {
+      subpath = "Shared";
+      groupWritable = true;
+    };
+    binds."/mnt/shared/Games" = "Shared/Games";
   };
+  # Group-writable new files in every login session (all users share the
+  # primary group users; homes stay private at 0700).
+  security.pam.services =
+    lib.genAttrs
+      [
+        "login"
+        "greetd"
+        "sshd"
+        "xrdp-sesman"
+        "systemd-user"
+      ]
+      (_: {
+        rules.session.umask = {
+          control = "optional";
+          modulePath = "${pkgs.pam}/lib/security/pam_umask.so";
+          args = [ "umask=0002" ];
+          order = 10050;
+        };
+      });
 
   programs.gaming.enable = true;
   programs.games = {

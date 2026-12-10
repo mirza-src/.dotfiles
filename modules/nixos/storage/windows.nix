@@ -4,13 +4,34 @@
 # `powercfg /hibernate off` in Windows to disable hibernation and Fast Startup).
 # Use `binds` to expose a single subfolder (e.g. `C:\Shared` -> `/mnt/shared`)
 # without exposing Windows system directories.
+#
+# ntfs3 keeps the Linux owner and mode of each file Linux creates (the creator's,
+# minus their umask), so a plain bind leaves other users' files read-only.
+# `groupWritable` binds go through bindfs instead: every file shows as group
+# `users`, group read-write, and chmod/chown are ignored. It's FUSE, so slower;
+# a plain bind of a subfolder mounted over it (a Steam library) skips that.
 {
   lib,
   config,
+  pkgs,
   ...
 }:
 let
   cfg = config.storage.windows;
+  bindType = lib.types.coercedTo lib.types.str (subpath: { inherit subpath; }) (
+    lib.types.submodule {
+      options = {
+        subpath = lib.mkOption {
+          type = lib.types.str;
+          description = "Subfolder inside the NTFS mount.";
+        };
+        groupWritable = lib.mkEnableOption "bindfs: group users, group read-write for every file";
+      };
+    }
+  );
+  anyGroupWritable = lib.any (disk: lib.any (b: b.groupWritable) (lib.attrValues disk.binds)) (
+    lib.attrValues cfg.mounts.ntfs
+  );
 in
 {
   options.storage.windows = {
@@ -33,7 +54,7 @@ in
                 description = "Where Linux mounts the partition.";
               };
               binds = lib.mkOption {
-                type = lib.types.attrsOf lib.types.str;
+                type = lib.types.attrsOf bindType;
                 default = { };
                 example = {
                   "/mnt/shared" = "Shared";
@@ -66,17 +87,33 @@ in
             ];
           };
         }
-        // lib.mapAttrs (_: subpath: {
-          device = "${disk.mountPoint}/${lib.removePrefix "/" subpath}";
-          fsType = "none";
-          options = [
-            "bind"
-            "nofail"
-            "x-systemd.requires-mounts-for=${disk.mountPoint}"
-            "x-systemd.automount"
-          ];
+        // lib.mapAttrs (_: bind: {
+          device = "${disk.mountPoint}/${lib.removePrefix "/" bind.subpath}";
+          fsType = if bind.groupWritable then "fuse.bindfs" else "none";
+          options =
+            (
+              if bind.groupWritable then
+                [
+                  "allow_other"
+                  "force-group=users"
+                  # ':' separates bindfs permission rules inside fstab options.
+                  "perms=ug+rw:o-w"
+                  "create-with-perms=ug+rw:o-w" # also on disk, for plain binds
+                  "chmod-ignore"
+                  "chown-ignore"
+                  "chgrp-ignore"
+                ]
+              else
+                [ "bind" ]
+            )
+            ++ [
+              "nofail"
+              "x-systemd.requires-mounts-for=${disk.mountPoint}"
+              "x-systemd.automount"
+            ];
         }) disk.binds
       ) cfg.mounts.ntfs
     );
+    system.fsPackages = lib.optional anyGroupWritable pkgs.bindfs;
   };
 }
