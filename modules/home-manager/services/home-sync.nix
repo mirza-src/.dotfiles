@@ -368,7 +368,7 @@ in
       type = types.attrsOf types.str;
       # `syncthing device-id` on each machine.
       default = {
-        legion = "53K6PDQ-2LS5K3P-F5CRUBU-DDKRQLX-AWSYUPU-GMFNQLP-HDKWTPC-TWWYGA3";
+        legion = "SH2YJX3-A6LSNI2-Y4JREH4-XLM3W47-B3CUIMM-7BWWZON-WHTGANT-VSSTLAF";
         zephyrus = "KISVEKP-LYY6NDI-YMM366Y-KA3DMTB-K6MXXBW-VPPOSNX-RQOTLZN-JDIXRAP";
         macbook-pro = "66XACGN-E62CAJN-QU5I76G-ZDBCPMU-OUHKYBL-XQ5ZYOX-O6CGOYW-2KL2OQX";
       };
