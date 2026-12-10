@@ -1,0 +1,87 @@
+diff --git a/docs/bindings/keys.md b/docs/bindings/keys.md
+index aa18754..e99ba33 100644
+--- a/docs/bindings/keys.md
++++ b/docs/bindings/keys.md
+@@ -54,6 +54,17 @@ bindc=SUPER,a,centerwin
+ bindn=SUPER,Return,spawn,foot
+ ```
+ 
++### Unbinding
++
++Remove previously defined key bindings in the active `key_mode` (useful in override files sourced after defaults):
++
++```ini
++unbind=MODIFIERS,KEY
++unbinds=MODIFIERS,KEY
++```
++
++`unbind` matches keycode-based `bind` entries; `unbinds` matches keysym-based `binds` entries.
++
+ ## Key Modes (Submaps)
+ 
+ You can divide key bindings into named modes. Rules:
+diff --git a/include/mango/config/internal.h b/include/mango/config/internal.h
+index 455809b..a3aeced 100644
+--- a/include/mango/config/internal.h
++++ b/include/mango/config/internal.h
+@@ -28,6 +28,8 @@ void create_config_keymap(void);
+ void set_binding_keymode(Config *config, char mode[28], bool *iscommonmode,
+ 						 bool *isdefaultmode);
+ 
++bool same_key(const KeyBinding *a, const KeyBinding *b);
++
+ int32_t parse_overcircle_direction(const char *str);
+ 
+ bool parse_toml_stream(Config *config, FILE *file, const char *full_path);
+diff --git a/src/config/option_defs.c b/src/config/option_defs.c
+index e493b46..1dd1f4e 100644
+--- a/src/config/option_defs.c
++++ b/src/config/option_defs.c
+@@ -2171,6 +2171,47 @@ bool parse_option(Config *config, char *key, char *value, int line_number) {
+ 			config->key_bindings_count++;
+ 		}
+ 
++	} else if (strcmp(key, "unbind") == 0 || strcmp(key, "unbinds") == 0) {
++		char mod_str[256], keysym_str[256];
++		if (sscanf(value, "%255[^,],%255[^,\n]", mod_str, keysym_str) < 2) {
++			mango_error(false, WLR_ERROR,
++						"Invalid unbind format: "
++						"\033[1m\033[31m%s\033[0m\n",
++						value);
++			return false;
++		}
++		trim_whitespace(mod_str);
++		trim_whitespace(keysym_str);
++
++		KeyBinding target = {0};
++		set_binding_keymode(config, target.mode, &target.iscommonmode,
++							&target.isdefaultmode);
++		target.keysymcode =
++			parse_key(keysym_str, strcmp(key, "unbinds") == 0);
++		target.mod = parse_mod(mod_str);
++		if (target.mod == UINT32_MAX ||
++			(target.keysymcode.type == KEY_TYPE_SYM &&
++			 target.keysymcode.keysym == XKB_KEY_NoSymbol)) {
++			return false;
++		}
++
++		int32_t write = 0;
++		for (int32_t i = 0; i < config->key_bindings_count; i++) {
++			KeyBinding *kb = &config->key_bindings[i];
++			bool same_mode = (strcmp(kb->mode, target.mode) == 0);
++			bool any_common = kb->iscommonmode || target.iscommonmode;
++			if (same_key(kb, &target) && (same_mode || any_common)) {
++				free(kb->arg.v);
++				free(kb->arg.v2);
++				free(kb->arg.v3);
++				continue;
++			}
++			if (write != i)
++				config->key_bindings[write] = *kb;
++			write++;
++		}
++		config->key_bindings_count = write;
++
+ 	} else if (strncmp(key, "mousebind", 9) == 0) {
+ 		config->mouse_bindings =
+ 			realloc(config->mouse_bindings,

@@ -195,6 +195,10 @@ in
                 # /etc/mango/config.conf loads first, then the user's (or -C)
                 # config on top, instead of only as a fallback.
                 ../../../patches/mango-system-config.patch
+                # Explicit unbind/unbinds directive to remove earlier key
+                # bindings in sourced override files while keeping upstream
+                # conflict detection intact.
+                ../../../patches/mango-unbind.patch
               ];
             });
       })
