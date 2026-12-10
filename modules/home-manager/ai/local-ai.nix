@@ -181,6 +181,23 @@ in
               command = statusLine;
               refreshInterval = 60; # reset countdowns move while idle
             };
+            # Auto-compact as if the window were 200k, even on 1M models:
+            # long sessions otherwise resend 300k-900k tokens every turn.
+            env.CLAUDE_CODE_AUTO_COMPACT_WINDOW = lib.mkDefault "200000";
+            # Org-synced plugins for non-engineering roles: their skill
+            # listings cost context on every turn. Per-repo settings can
+            # turn more off (see .claude/settings.json in the dotfiles).
+            enabledPlugins = lib.genAttrs (map (n: "${n}@synced") [
+              "gs-ae"
+              "gs-ats"
+              "gs-content"
+              "gs-events"
+              "gs-marketing"
+              "gs-people"
+              "gs-product"
+              "gs-uidev"
+              "slides-to-blog"
+            ]) (_: lib.mkDefault false);
           };
           # Personal skills (plain /grill-me etc.), the same set as OpenCode.
           skills = publishedSkills;
