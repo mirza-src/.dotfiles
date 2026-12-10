@@ -127,19 +127,33 @@ let
   # - X11 only, explicitly: the local Wayland socket (wayland-0) is in the
   #   same XDG_RUNTIME_DIR, and GTK tries Wayland first, connecting to it
   #   by default even with WAYLAND_DISPLAY unset.
+  # - own gnome-keyring: one daemon serves one bus, and by default every
+  #   `--start` hands off to whichever daemon holds $XDG_RUNTIME_DIR/keyring.
+  #   A remote session's daemon there left the local bus without a Secret
+  #   Service (apps hang on it); a local one left this bus without one. So
+  #   this session starts its own at keyring-rdp on its bus, and
+  #   GNOME_KEYRING_CONTROL (checked first) points the autostart and D-Bus
+  #   activated `--start`s here. Both use the same keyring files; this one
+  #   starts locked and asks for the password on first use.
   # Apps that hand off through their own socket or lock (Firefox per
   # profile, Zed, ...) still go to a copy already running locally.
-  cinnamonSession = pkgs.writeShellScript "xrdp-cinnamon" ''
-    export XDG_SESSION_TYPE=x11 XDG_CURRENT_DESKTOP=X-Cinnamon XDG_SESSION_DESKTOP=cinnamon
-    unset WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS
-    export GDK_BACKEND=x11 QT_QPA_PLATFORM=xcb SDL_VIDEODRIVER=x11 \
-      ELECTRON_OZONE_PLATFORM_HINT=x11 MOZ_ENABLE_WAYLAND=0
-    exec ${pkgs.dbus}/bin/dbus-run-session -- ${
+  cinnamonSessionInner = pkgs.writeShellScript "xrdp-cinnamon-inner" ''
+    ${config.security.wrapperDir}/gnome-keyring-daemon --start \
+      --control-directory="$GNOME_KEYRING_CONTROL" --components=pkcs11,secrets >/dev/null
+    exec ${
       if cinnamon.virtualgl then
         "${pkgs.virtualgl}/bin/vglrun -d egl ${pkgs.cinnamon}/bin/cinnamon-session-cinnamon"
       else
         "${pkgs.cinnamon}/bin/cinnamon-session-cinnamon2d"
     }
+  '';
+  cinnamonSession = pkgs.writeShellScript "xrdp-cinnamon" ''
+    export XDG_SESSION_TYPE=x11 XDG_CURRENT_DESKTOP=X-Cinnamon XDG_SESSION_DESKTOP=cinnamon
+    unset WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS
+    export GDK_BACKEND=x11 QT_QPA_PLATFORM=xcb SDL_VIDEODRIVER=x11 \
+      ELECTRON_OZONE_PLATFORM_HINT=x11 MOZ_ENABLE_WAYLAND=0
+    export GNOME_KEYRING_CONTROL="$XDG_RUNTIME_DIR/keyring-rdp"
+    exec ${pkgs.dbus}/bin/dbus-run-session -- ${cinnamonSessionInner}
   '';
 
   # ── Guacamole behind the login page (pkgs/remote-desktop-login) ──────
