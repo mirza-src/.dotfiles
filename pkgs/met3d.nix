@@ -6,7 +6,7 @@
   cmake,
   ninja,
   pkg-config,
-  icoutils,
+  imagemagick,
   copyDesktopItems,
   makeDesktopItem,
   qt6,
@@ -86,13 +86,18 @@ stdenv.mkDerivation (finalAttrs: {
         'find_package(netCDFCxx CONFIG REQUIRED NAMES netCDF netCDFCxx CONFIGS netCDFCxxConfig.cmake)' \
         'include(cmake/nix-netcdf.cmake)' \
       --replace-fail 'add_subdirectory(third-party)' ""
+    # Name the app after its desktop entry, so docks and taskbars can match the
+    # window to it (Wayland app_id; otherwise the wrapped binary's name).
+    substituteInPlace src/main.cpp \
+      --replace-fail 'QApplication app(argc, argv);' \
+        'QApplication app(argc, argv); QGuiApplication::setDesktopFileName("met3d");'
   '';
 
   nativeBuildInputs = [
     cmake
     ninja
     pkg-config
-    icoutils
+    imagemagick
     copyDesktopItems
     qt6.wrapQtAppsHook
   ];
@@ -140,8 +145,14 @@ stdenv.mkDerivation (finalAttrs: {
       ln -s $d/* $data/third-party/naturalearth/
     done
 
-    icotool -x -o icons ../resources/icons/met3d.ico
-    install -Dm644 "$(ls -S icons/*.png | head -1)" $out/share/pixmaps/met3d.png
+    # Upstream's only icon (also its window icon) is a 150x113 render: centre
+    # it on a transparent square and scale it to the usual theme sizes.
+    for size in 48 64 128 256; do
+      dir=$out/share/icons/hicolor/''${size}x''${size}/apps
+      mkdir -p $dir
+      magick ../config/met3d_icon.png -background none -gravity center -extent 150x150 \
+        -resize ''${size}x''${size} $dir/met3d.png
+    done
 
     runHook postInstall
   '';
@@ -153,6 +164,7 @@ stdenv.mkDerivation (finalAttrs: {
       comment = finalAttrs.meta.description;
       exec = "Met3D";
       icon = "met3d";
+      startupWMClass = "met3d";
       categories = [
         "Science"
         "Education"
