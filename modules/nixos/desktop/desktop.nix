@@ -308,7 +308,6 @@ in
         dmsThemeSync.enable = true; # apply DMS theme to GTK/Qt/KDE/fontconfig
         cast.enable = true; # cast-helper from pkgs/
         dankTranslate.enable = true;
-        developerUtilities.enable = true;
         nixPackageRunner.enable = true;
         dmsAirDrop = {
           enable = true; # omdrop + omdrop-owl from pkgs/
