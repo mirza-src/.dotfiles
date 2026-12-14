@@ -47,6 +47,26 @@
         "type": "github"
       }
     },
+    "cast-helper": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1797199618,
+        "narHash": "sha256-XVXBVMuZplrevFbkVHZKrUTQXmZJDN4kEBIB9nVYwkg=",
+        "owner": "Conava",
+        "repo": "cast-helper",
+        "rev": "ccf163347bc1364ec6fee9d0e4dcd00dde0624e1",
+        "type": "github"
+      },
+      "original": {
+        "owner": "Conava",
+        "repo": "cast-helper",
+        "type": "github"
+      }
+    },
     "chronicle": {
       "inputs": {
         "nixpkgs": [
@@ -887,6 +907,7 @@
       "inputs": {
         "agentsync": "agentsync",
         "cachyos-kernel": "cachyos-kernel",
+        "cast-helper": "cast-helper",
         "chronicle": "chronicle",
         "comfyui-gguf": "comfyui-gguf",
         "dank-greeter": "dank-greeter",

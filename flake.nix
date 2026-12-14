@@ -76,6 +76,10 @@ rec {
       url = "github:AvengeMedia/dms-plugin-registry";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    cast-helper = {
+      url = "github:Conava/cast-helper";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
     gaze = {
       url = "github:GunduLabs/gaze";
       inputs.nixpkgs.follows = "nixpkgs";

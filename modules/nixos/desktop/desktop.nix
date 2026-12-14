@@ -90,6 +90,7 @@ in
     inputs.dank-greeter.nixosModules.default
     inputs.dank-material-shell.nixosModules.dank-material-shell
     inputs.dms-plugin-registry.nixosModules.default
+    inputs.cast-helper.nixosModules.default
   ];
 
   options.services.desktop = {
@@ -306,7 +307,7 @@ in
         dankKDEConnect.enable = true; # Phone Connect (programs.kdeconnect below)
         aiOverviewControl.enable = true; # Claude limits
         dmsThemeSync.enable = true; # apply DMS theme to GTK/Qt/KDE/fontconfig
-        cast.enable = true; # cast-helper from pkgs/
+        cast.enable = true; # backend via services.cast-helper below
         dankTranslate.enable = true;
         nixPackageRunner.enable = true;
         dmsAirDrop = {
@@ -414,7 +415,6 @@ in
       ffmpeg # quickCapture
       libsecret # aiOverviewControl (secret-tool)
       sqlite # aiOverviewControl
-      cast-helper # cast
       omdrop-owl # dmsAirDrop radio helper; installs its polkit action
       # dmsAirDrop: only omdrop's link handler desktop entry + MIME type (not
       # its helper scripts, which would land on PATH)
@@ -444,14 +444,11 @@ in
     # Phone Connect: KDE Connect daemon, opens TCP/UDP 1714-1764.
     programs.kdeconnect.enable = true;
 
-    # Cast: Chromecast fetches local media from cast-helper; AirPlay (doubletake).
-    networking.firewall.allowedTCPPorts = [ 47830 ];
-    networking.firewall.allowedUDPPortRanges = [
-      {
-        from = 47840;
-        to = 47849;
-      }
-    ];
+    # Cast: installs cast-helper + doubletake, opens TCP 47830 and AirPlay 47840-47849.
+    services.cast-helper = {
+      enable = true;
+      airPlayEnable = true;
+    };
 
     # AirDrop (omdrop + OWL). The radio helper needs root; upstream's polkit
     # action lets the active local session pkexec exactly that helper.
