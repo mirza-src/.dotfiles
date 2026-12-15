@@ -123,15 +123,15 @@
          Store.parse(root, Object.assign(obj, AdminPolicy.lockSettings));
  
          // set() enforces this pair, but a hand-edited settings bypass set() entirely.
-@@ -2318,7 +2319,7 @@
+@@ -2366,7 +2367,7 @@
                  setKeys.add(key);
              }
          }
--        return Store.toJson(root, setKeys);
-+        return Store.toJson(root, setKeys, _systemSettings());
-     }
-     function getCurrentSettingsJson() {
-         return JSON.stringify(_getCurrentSettings(), null, 2);
+-        const settings = Store.toJson(root, setKeys);
++        const settings = Store.toJson(root, setKeys, _systemSettings());
+         // Keep the only durable copy if the state file could not be read or written.
+         if (_pendingRefreshModesMigration)
+             settings.displayPreviousRefreshModes = _pendingRefreshModesMigration;
 @@ -2326,7 +2327,7 @@
  
      function _resetPluginSettings() {

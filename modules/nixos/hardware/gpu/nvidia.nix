@@ -88,11 +88,6 @@ in
           open = base.open.overrideAttrs (old: {
             patches =
               (old.patches or [ ])
-              # The probe runs in an "nv-probe-*" kthread that can't see /sys,
-              # which silently disables runtime D3 (the dGPU never powers off).
-              # TODO: report to NVIDIA/open-gpu-kernel-modules; drop the patch
-              #   once a driver release fixes it.
-              ++ [ ../../../../patches/nvidia-open-rtd3-probe-sysfs.patch ]
               # Since 580.105 the PCI shutdown callback tears the DRM device down,
               # which waits forever on the NVKMS PM lock still held from the
               # "hibernate" request: hibernate writes its image, then never

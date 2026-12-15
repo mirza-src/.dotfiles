@@ -5,7 +5,7 @@ index aa18754..e77495c 100644
 @@ -208,6 +208,7 @@ It is formed by tag numbers `1`–`9`, optionally combined with `|`.
  | `enterworkspaceoverview` | `[all\|occupied\|scroll_all\|scroll_occupied]` | Enter the draggable workspace overview with the selected scope and layout. |
  | `leaveworkspaceoverview` | - | Leave the draggable workspace overview. |
- | `togglejump` | - | Toggle overview with jump mode. |
+ | `togglejump` | `[1]` | Toggle overview with jump mode. Passing `1` only shows the current tagset's windows in the overview. |
 +| `setrendergpu` | `card\|renderD\|/dev/dri/path\|recreate` | Make another GPU the rendering GPU, or rebuild the renderer (`recreate`). See [monitors](/docs/configuration/monitors#switching-the-rendering-gpu-at-runtime). |
  | `create_virtual_output` | - | Create a headless monitor (for VNC/Sunshine). |
  | `destroy_all_virtual_output` | - | Destroy all virtual monitors. |
