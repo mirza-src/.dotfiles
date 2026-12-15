@@ -39,6 +39,20 @@
       "command": "chronicle"
     }
   },
+  "agent_servers": {
+    "Google Antigravity": {
+      "type": "custom",
+      "command": "agy",
+      "args": [
+        "acp"
+      ]
+    },
+    "Claude Code": {
+      "type": "custom",
+      "command": "claude-agent-acp",
+      "args": []
+    }
+  },
   "auto_install_extensions": {
     "ansible": true,
     "basher": true,

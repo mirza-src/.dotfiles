@@ -78,6 +78,11 @@ let
     '';
   };
 
+  # ACP server for Zed, using the same profile-aware `claude` binary.
+  claude-agent-acp = pkgs.claude-agent-acp.override {
+    claude-code = claude;
+  };
+
   # Status line: model, context used, subscription limits with reset times.
   #   Opus 5.5 │ ctx 22% 45k/200k │ 5h 42% ↻2h │ wk 61% ↻3d
   #   ⌂ coder │ ctx 68% 45k/65k
@@ -145,7 +150,14 @@ in
   config = mkIf cfg.enable (
     lib.mkMerge [
       {
-        home.packages = [ pkgs.jq ]; # status line
+        home.packages = [
+          pkgs.jq # status line
+          pkgs.antigravity-hub # Antigravity 2.0 desktop app
+          claude-agent-acp # Claude Code ACP server for Zed
+        ]
+        ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [
+          pkgs.claude-desktop
+        ];
 
         xdg.configFile = lib.mapAttrs' (
           name: file: lib.nameValuePair "claude-profiles/${name}.json" { source = file; }
