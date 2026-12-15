@@ -5,14 +5,14 @@
 }:
 buildGoModule (finalAttrs: {
   pname = "nancy-fixer";
-  version = "0.12.2";
+  version = "0.12.3";
 
   src = fetchFromGitHub {
     owner = "giantswarm";
     repo = finalAttrs.pname;
     rev = "v${finalAttrs.version}";
-    hash = "sha256-QEcQW1PRhNyD+BE0PZBTYcsSjkTNJsZTou6Povn94UU=";
+    hash = "sha256-97GtbJzwoflK0AsdyuzsZaB8+ZUQ+khzHwIt3nXdVM0=";
   };
 
-  vendorHash = "sha256-n6BH5kQbL/r58p+EBEmIOsbzIrbsrH+uH0efc2B8kYk=";
+  vendorHash = "sha256-2DuTjFAaQY0n5iltgT2VX3q8A8A1bmbfB8Yu/QxOvSM=";
 })
