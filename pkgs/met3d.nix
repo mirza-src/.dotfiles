@@ -68,13 +68,13 @@ let
 in
 stdenv.mkDerivation (finalAttrs: {
   pname = "met3d";
-  version = "2.0.0b11";
+  version = "2.0.0b12";
 
   src = fetchFromGitLab {
     owner = "wxmetvis";
     repo = "met.3d";
     tag = finalAttrs.version;
-    hash = "sha256-pKM21DdHfaak+mD/EmK9K2a728N2bm2h0eIel5Z6DI8=";
+    hash = "sha256-ydPV4u5itA3BKO/PHpzQgDFpZ4npzEFsiyo3mXC4VAo=";
   };
 
   postPatch = ''
