@@ -6,11 +6,12 @@
 
 usage() {
   cat <<EOF
-Usage: cachix-sync [--no-build] [--flake DIR]
+Usage: cachix-sync [--all] [--no-build] [--flake DIR]
 
-Build what this platform's hosts and homes need that no binary cache has,
+Build what this machine's host and the homes need that no binary cache has,
 and push it to the mirza Cachix cache, leaving out unfree packages.
 
+  --all        every host of this platform, not just this machine's (CI)
   --no-build   only push what is already built
   --flake DIR  the dotfiles checkout (default: ~/.dotfiles)
 EOF
@@ -18,9 +19,11 @@ EOF
 
 cache=mirza
 build=true
+all=false
 flake=$HOME/.dotfiles
 while (($#)); do
   case $1 in
+    --all) all=true ;;
     --no-build) build=false ;;
     --flake)
       flake=$2
@@ -59,7 +62,15 @@ case $system in
 esac
 names() { nix eval --json ".#$1" --apply builtins.attrNames | jq -r '.[]'; }
 targets=()
-for host in $(names "$hosts"); do
+all_hosts=$(names "$hosts")
+# Other machines' hosts have their own kernel modules (e.g. the nvidia driver
+# per kernel), which this one would build for nothing: only this machine's
+# unless --all, or when none is named after it.
+this=$(hostname -s)
+if ! $all && grep -qx -- "$this" <<<"$all_hosts"; then
+  all_hosts=$this
+fi
+for host in $all_hosts; do
   targets+=(".#$hosts.$host.$toplevel")
 done
 for user in $(names "legacyPackages.$system.homeConfigurations"); do

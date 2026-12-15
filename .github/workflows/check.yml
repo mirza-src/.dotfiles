@@ -85,14 +85,14 @@ jobs:
       - name: Build and push
         env:
           CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
-        run: nix run .#cachix-sync -- --flake .
+        run: nix run .#cachix-sync -- --all --flake .
       # cachix-sync pushes once its builds are done: when a newer push to a PR
       # cancels this job, push what was built so far.
       - name: Push what was built
         if: cancelled()
         env:
           CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
-        run: nix run .#cachix-sync -- --flake . --no-build
+        run: nix run .#cachix-sync -- --all --flake . --no-build
 
   # Build the local packages whose derivation the PR (or push) changes, on
   # each platform: the updated package on a package PR, everything on a
