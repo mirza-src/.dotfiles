@@ -1,35 +1,19 @@
-# Local LLMs (and ComfyUI) behind llama-swap, on NixOS and macOS. One model
-# catalog for both machines; ../nixos/local-ai.nix and ../darwin/local-ai.nix
-# run it.
+# 3-node Tailnet hybrid AI architecture (NixOS and macOS). Platform halves in
+# ../nixos/services/local-ai.nix and ../darwin/services/local-ai.nix run the
+# inference engine (llama-server or mlx_lm.server), optional LiteLLM hub, and
+# optional whisper-server on localhost behind Caddy (services.reverse-proxy).
 #
-# llama-swap starts llama-server for whichever model a request names, or
-# ComfyUI, one at a time: whatever was used last holds the GPU, until
-# `idleUnload` seconds without requests. It listens on localhost only; the
-# reverse proxy (services.reverse-proxy) is the way in:
-#
-#   http://<host>/             Open WebUI (webui), its own chats per machine
-#   http://<host>/llm/v1/...   Anthropic and OpenAI API: a router (LiteLLM)
-#                              picks the machine per session and request,
-#                              see `routing`; clients never pick one
-#   http://<host>/comfyui/     this machine's ComfyUI (imageGen), started on
-#                              first use
-#   http://localhost:9292/ui   llama-swap's dashboard (on the machine itself)
-#
-# Model files, the LLMs and ComfyUI's (comfyui.models), are downloaded ahead
-# of time by a service (llama-models on NixOS, a launchd agent on macOS) that
-# runs `pullCommand` at boot/login and whenever the catalog changes, retrying
-# while offline; a model whose file isn't there yet fails to load until it is.
+#   http://<host>:<port>/v1        This node's inference backend (Tailnet-only)
+#   http://<host>:<hub.port>/v1    Unified LiteLLM router (Tailnet-only)
+#   https://<host>.<tailnet>/whisper/  Local Whisper STT server (via Caddy)
 {
+  config,
   lib,
   pkgs,
-  config,
-  inputs,
   ...
 }:
 let
   inherit (lib)
-    concatStringsSep
-    mapAttrs
     mkEnableOption
     mkIf
     mkOption
@@ -37,237 +21,795 @@ let
     ;
   cfg = config.services.local-ai;
   inherit (pkgs.stdenv.hostPlatform) isDarwin;
-  host = config.networking.hostName;
 
   settingsFormat = pkgs.formats.yaml { };
+  internal = config.services.reverse-proxy.privateRanges;
 
-  llamaServer = "${cfg.llamaCpp}/bin/llama-server";
-
-  # Files land in <modelDir>/<repo>/<file>.
-  fileIn = m: name: "${cfg.modelDir}/${m.repo}/${name}";
-
-  # ComfyUI's files land in <modelDir>/comfyui/<repo>/<file>.
-  comfyModelDir = repo: "${cfg.modelDir}/comfyui/${repo}";
+  defaultModels = {
+    coder = {
+      repo = "unsloth/Qwen3.6-35B-A3B-GGUF";
+      file = if isDarwin then "Qwen3.6-35B-A3B-UD-IQ4_XS.gguf" else "Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf";
+      mlxModel = null;
+      extraArgs = [
+        "--temp"
+        "0.6"
+        "--top-p"
+        "0.95"
+        "--top-k"
+        "20"
+        "--min-p"
+        "0"
+      ]
+      ++ lib.optionals (!isDarwin && (cfg.gpuAcceleration or null) == "cuda") [
+        "-ot"
+        ".ffn_.*_exps.=CPU"
+      ];
+    };
+    reason = {
+      repo = "unsloth/gemma-4-31B-it-GGUF";
+      file = "gemma-4-31B-it-Q4_K_M.gguf";
+      mlxModel = "mlx-community/gemma-4-31b-it-4bit";
+      extraArgs = [ ];
+    };
+    fast = {
+      repo = "unsloth/Qwen3.5-9B-GGUF";
+      file = "Qwen3.5-9B-UD-Q4_K_XL.gguf";
+      mlxModel = null;
+      extraArgs = [ ];
+    };
+  };
 
   pullCommand = pkgs.writeShellScript "llama-models-pull" ''
-    # hf's own cache and token next to the models, not in $HOME.
-    export HF_HOME=${cfg.modelDir}/.hf HF_HUB_DISABLE_TELEMETRY=1
+    export HF_HOME=${lib.escapeShellArg "${cfg.modelDir}/.hf"} HF_HUB_DISABLE_TELEMETRY=1
     status=0
-    pull() { # repo dir files...
-      local repo=$1 dir=$2
-      shift 2
-      ${lib.getExe pkgs.huggingface-cli} download "$repo" "$@" --local-dir "$dir" || status=1
+    pull() {
+      local repo=$1 dir=$2 file=$3
+      ${lib.getExe pkgs.huggingface-cli} download "$repo" "$file" --local-dir "$dir" || status=1
     }
-    ${lib.concatMapStrings (m: ''
-      pull ${m.repo} ${cfg.modelDir}/${m.repo} ${
-        lib.escapeShellArgs ([ m.file ] ++ lib.optional (m.mmproj != null) m.mmproj)
-      }
-    '') (lib.attrValues cfg.models)}
-    ${lib.optionalString cfg.imageGen.enable (
-      lib.concatMapStrings (m: ''
-        pull ${m.repo} ${comfyModelDir m.repo} ${lib.escapeShellArg m.file}
-      '') cfg.comfyui.models
-    )}
+    ${lib.optionalString (cfg.engine == "llama-cpp") ''
+      pull ${lib.escapeShellArg cfg.model.repo} ${lib.escapeShellArg "${cfg.modelDir}/${cfg.model.repo}"} ${lib.escapeShellArg cfg.model.file}
+    ''}
+    ${lib.optionalString
+      (cfg.stt.enable && cfg.stt.modelPath == "${cfg.modelDir}/ggml-large-v3-turbo.bin")
+      ''
+        pull "ggerganov/whisper.cpp" ${lib.escapeShellArg cfg.modelDir} "ggml-large-v3-turbo.bin"
+      ''
+    }
     exit $status
   '';
 
-  # ComfyUI with its state in comfyui.dataDir, seeded from the package the
-  # way services.comfyui does. The downloaded models are found through an
-  # extra model paths file (one entry per file, in its repo's layout); more
-  # models and custom nodes can be installed from its UI (ComfyUI-Manager).
-  comfyui = cfg.comfyui.package.override (old: {
-    extraPackages =
-      ps:
-      (old.extraPackages or (_: [ ]) ps)
-      ++ [
-        ps.comfyui-manager
-        # ComfyUI-GGUF's dependencies
-        ps.gguf
-        ps.sentencepiece
-        ps.protobuf
-      ];
-  });
-  comfyuiModelPaths = settingsFormat.generate "extra_model_paths.yaml" (
-    lib.listToAttrs (
-      lib.imap0 (
-        i: m:
-        lib.nameValuePair "model${toString i}" {
-          base_path = comfyModelDir m.repo;
-          ${m.dir} = dirOf m.file;
-        }
-      ) cfg.comfyui.models
+  # Per-role defaults sized to fill each node's VRAM / unified memory with system headroom:
+  # - fast (zephyrus, RTX 5070 Ti 12GB, Qwen3.5-9B ~6GB): 128k / 2 = 64k/slot
+  # - coder/balanced (legion, RTX 4080 16GB, Qwen3.6-35B MoE CPU-offloaded ~8.7GB): 256k / 2 = 128k/slot
+  # - reason/deep (macbook-pro, M1 Pro 32GB, Gemma 4 31B ~18.3GB): 128k / 1 = 128k/slot
+  roleDefaults = {
+    fast = {
+      contextSize = 131072;
+      parallel = 2;
+    };
+    coder = {
+      contextSize = 262144;
+      parallel = 2;
+    };
+    reason = {
+      contextSize = 131072;
+      parallel = 1;
+    };
+  };
+
+  nodeDefaults = {
+    local-fast = {
+      host = "zephyrus";
+      port = 8083;
+      model = "qwen3.5-9b";
+      inherit (roleDefaults.fast) contextSize parallel;
+    };
+    local-balanced = {
+      host = "legion";
+      port = 8081;
+      model = "qwen3.6-35b-a3b";
+      inherit (roleDefaults.coder) contextSize parallel;
+    };
+    local-deep = {
+      host = "macbook-pro";
+      port = 8082;
+      model = "gemma-4-31b";
+      inherit (roleDefaults.reason) contextSize parallel;
+    };
+  };
+
+  mkNodeMeta = name: fallback:
+    let
+      n = cfg.nodes.${name} or fallback;
+      ctx = if (n.contextSize or null) != null then n.contextSize else fallback.contextSize;
+      par = if (n.parallel or null) != null then n.parallel else fallback.parallel;
+    in
+    {
+      base_url = "http://${n.host}:${toString n.port}";
+      inherit (n) model;
+      default_slot_ctx = ctx / par;
+    };
+
+  autoRouterNodesJson = builtins.toJSON (lib.mapAttrs mkNodeMeta nodeDefaults);
+  fastNode = cfg.nodes.local-fast or nodeDefaults.local-fast;
+  balancedNode = cfg.nodes.local-balanced or nodeDefaults.local-balanced;
+
+  autoRouterDir = pkgs.writeTextDir "auto_router.py" ''
+    import asyncio
+    import json
+    import logging
+    import re
+    import time
+    import urllib.request
+    from litellm.integrations.custom_logger import CustomLogger
+
+    logger = logging.getLogger("tailnet_auto_router")
+
+    FAST_BASE_URL = "http://${fastNode.host}:${toString fastNode.port}"
+    FAST_URL = f"{FAST_BASE_URL}/v1/chat/completions"
+    FAST_MODEL = "${fastNode.model}"
+    LOCAL_NODES = json.loads(${builtins.toJSON autoRouterNodesJson})
+    LOCAL_CTX_CACHE_TTL = 60.0
+    _node_ctx_cache: dict[str, tuple[float, int]] = {}
+    ROUTED_MODELS = ("auto", "auto-private", "local", "cloud")
+    COMPLEXITY_RE = re.compile(r"\b(EASY|BALANCED|DEEP)\b", re.IGNORECASE)
+    SENSITIVITY_RE = re.compile(r"\b(PUBLIC|PRIVATE)\b", re.IGNORECASE)
+    VOICE_TRANSCRIPT_RE = re.compile(
+        r"<untrusted-voice-transcript>\s*(.*?)\s*</untrusted-voice-transcript>",
+        re.IGNORECASE | re.DOTALL,
     )
-  );
-  comfyuiStart = pkgs.writeShellScript "comfyui-start" ''
-    dir=${lib.escapeShellArg cfg.comfyui.dataDir}
-    for d in custom_nodes input output models; do
-      if [[ ! -d $dir/$d ]]; then
-        mkdir -p "$dir"
-        ${pkgs.coreutils}/bin/cp --no-preserve=all -r ${comfyui}/share/comfyui/$d "$dir/"
-      fi
-    done
-    mkdir -p "$dir/user"
-    ln -sfn ${inputs.comfyui-gguf} "$dir/custom_nodes/ComfyUI-GGUF"
-    exec ${lib.getExe comfyui} --base-directory="$dir" \
-      --database-url="sqlite:///$dir/user/comfyui.db" \
-      --extra-model-paths-config=${comfyuiModelPaths} \
-      --listen=127.0.0.1 --port="$1" --enable-manager
+    ATTACHMENT_NOISE_RE = re.compile(
+        r"\[User sent [^\]]*\]|MEDIA:\S+",
+        re.IGNORECASE,
+    )
+    SECRET_RE = re.compile(
+        r"("
+        r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----"
+        r"|\bsk-[A-Za-z0-9_-]{16,}"
+        r"|\bAKIA[0-9A-Z]{16}\b"
+        r"|\bgh[pousr]_[A-Za-z0-9]{20,}\b"
+        r"|\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+"
+        r"|\b[A-Z0-9_]*(?:API_KEY|MASTER_KEY|SECRET|PASSWORD|TOKEN)\s*=\s*\S+"
+        r"|\.ts\.net\b"
+        r")",
+        re.IGNORECASE,
+    )
+
+    DEEP_KEYWORDS = (
+        "architecture",
+        "concurrency",
+        "distributed",
+        "deadlock",
+        "race condition",
+        "threat model",
+        "system design",
+        "migration plan",
+    )
+    BALANCED_KEYWORDS = (
+        "def ",
+        "fn ",
+        "func ",
+        "class ",
+        "import ",
+        "refactor",
+        "unit test",
+        "debug",
+        "stack trace",
+        "traceback",
+        "fix bug",
+        "implement",
+        "analyze",
+        "analyse",
+        "review",
+        "compare",
+        "tradeoff",
+        "trade-off",
+        "```",
+    )
+    PRIVATE_KEYWORDS = (
+        "confidential",
+        "internal only",
+        "nda",
+        "salary",
+        "passport",
+        "iban",
+        "bank account",
+        "medical",
+        "patient",
+        "ssn",
+    )
+
+
+    def _extract_prompt(data: dict) -> str:
+        messages = data.get("messages")
+        if isinstance(messages, list):
+            for msg in reversed(messages):
+                if not isinstance(msg, dict) or msg.get("role") != "user":
+                    continue
+                content = msg.get("content")
+                if isinstance(content, str):
+                    return content
+                if isinstance(content, list):
+                    parts = [
+                        item.get("text", "")
+                        for item in content
+                        if isinstance(item, dict) and item.get("type") == "text"
+                    ]
+                    text = "\n".join(p for p in parts if p)
+                    if text:
+                        return text
+        inp = data.get("input")
+        return inp if isinstance(inp, str) else ""
+
+
+    def _node_slot_ctx_sync(node_name: str) -> int:
+        node = LOCAL_NODES.get(node_name)
+        if not node:
+            return 0
+        now = time.monotonic()
+        cached = _node_ctx_cache.get(node_name)
+        if cached and (now - cached[0]) < LOCAL_CTX_CACHE_TTL:
+            return cached[1]
+        ctx = int(node["default_slot_ctx"])
+        try:
+            req = urllib.request.Request(
+                f"{node['base_url']}/v1/models",
+                headers={"Authorization": "Bearer local"},
+                method="GET",
+            )
+            with urllib.request.urlopen(req, timeout=1.0) as resp:
+                body = json.loads(resp.read().decode("utf-8"))
+            for item in body.get("data") or []:
+                meta = item.get("meta") if isinstance(item, dict) else None
+                n_ctx = meta.get("n_ctx") if isinstance(meta, dict) else None
+                if isinstance(n_ctx, int) and n_ctx > 0:
+                    ctx = n_ctx
+                    break
+        except Exception:
+            pass
+        _node_ctx_cache[node_name] = (now, ctx)
+        return ctx
+
+
+    def _max_input_tokens(slot_ctx: int) -> int:
+        # Reserve 15% (clamped to [1024, 8192]) for generation output.
+        reserve = max(1024, min(8192, int(slot_ctx * 0.15)))
+        return max(0, slot_ctx - reserve)
+
+
+    def _pick_local_fit(preferred: str, est_tokens: int) -> tuple[str, int]:
+        order = {
+            "local-fast": ("local-fast", "local-balanced", "local-deep"),
+            "local-balanced": ("local-balanced", "local-deep"),
+            "local-deep": ("local-deep", "local-balanced"),
+        }.get(preferred, (preferred,))
+        best = (preferred, 0)
+        for name in order:
+            max_in = _max_input_tokens(_node_slot_ctx_sync(name))
+            if est_tokens <= max_in:
+                return name, max_in
+            if max_in >= best[1]:
+                best = (name, max_in)
+        return best
+
+
+    def _estimate_tokens(data: dict) -> int:
+        chars = 0
+        for key in ("messages", "tools", "input"):
+            val = data.get(key)
+            if not val:
+                continue
+            if isinstance(val, str):
+                chars += len(val)
+            else:
+                try:
+                    chars += len(json.dumps(val, ensure_ascii=False))
+                except Exception:
+                    chars += len(str(val))
+        return chars // 4
+
+
+    def _clean_for_classifier(text: str) -> str:
+        transcripts = [m.strip() for m in VOICE_TRANSCRIPT_RE.findall(text) if m.strip()]
+        if transcripts:
+            return " ".join(transcripts)
+        cleaned = ATTACHMENT_NOISE_RE.sub(" ", text)
+        return " ".join(cleaned.split()).strip()
+
+
+    def _heuristic_complexity(text: str, has_tools: bool) -> str:
+        lower = text.lower()
+        if len(text) > 4000 or any(k in lower for k in DEEP_KEYWORDS):
+            return "DEEP"
+        if has_tools or len(text) > 800 or any(k in lower for k in BALANCED_KEYWORDS):
+            return "BALANCED"
+        return "EASY"
+
+
+    def _heuristic_private(text: str) -> bool:
+        lower = text.lower()
+        return any(k in lower for k in PRIVATE_KEYWORDS)
+
+
+    def _classify_sync(text: str) -> tuple[str | None, bool]:
+        payload = json.dumps(
+            {
+                "model": FAST_MODEL,
+                "messages": [
+                    {
+                        "role": "system",
+                        "content": (
+                            "Classify the request into TWO words: <COMPLEXITY> <SENSITIVITY>.\n"
+                            "COMPLEXITY: EASY, BALANCED, or DEEP.\n"
+                            "- EASY: simple Q&A, commit message, regex, short summary.\n"
+                            "- BALANCED: coding, debugging, tests, doc review, explanation, tool loops.\n"
+                            "- DEEP: deep architecture, concurrency bugs, complex system design.\n"
+                            "SENSITIVITY: PUBLIC or PRIVATE.\n"
+                            "- PRIVATE: personal data, credentials, private/work/NDA/internal info.\n"
+                            "- PUBLIC: general technical questions, OSS code, public concepts.\n"
+                            "Reply ONLY two words, e.g.: BALANCED PUBLIC"
+                        ),
+                    },
+                    {"role": "user", "content": text[:1500]},
+                ],
+                "max_tokens": 8,
+                "temperature": 0.0,
+                "chat_template_kwargs": {"enable_thinking": False},
+            }
+        ).encode("utf-8")
+        req = urllib.request.Request(
+            FAST_URL,
+            data=payload,
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": "Bearer local",
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=2.0) as resp:
+            body = json.loads(resp.read().decode("utf-8"))
+        choices = body.get("choices") or []
+        if not choices:
+            return None, False
+        content = ((choices[0].get("message") or {}).get("content") or "").strip()
+        c_match = COMPLEXITY_RE.search(content)
+        s_match = SENSITIVITY_RE.search(content)
+        complexity = c_match.group(1).upper() if c_match else None
+        is_private = bool(s_match and s_match.group(1).upper() == "PRIVATE")
+        return complexity, is_private
+
+
+    class TailnetAutoRouter(CustomLogger):
+        async def async_pre_call_hook(self, user_api_key_dict, cache, data, call_type):
+            if not isinstance(data, dict):
+                return data
+            model = data.get("model")
+            if model not in ROUTED_MODELS:
+                return data
+
+            text = _extract_prompt(data)
+            classify_text = _clean_for_classifier(text)
+            has_tools = bool(data.get("tools"))
+            est_tokens = _estimate_tokens(data)
+            secret_hit = bool(text and SECRET_RE.search(text))
+
+            complexity = None
+            classified_private = False
+            classifier_ok = False
+            if classify_text:
+                try:
+                    complexity, classified_private = await asyncio.to_thread(
+                        _classify_sync, classify_text
+                    )
+                    classifier_ok = complexity is not None
+                except Exception:
+                    complexity = None
+
+            if complexity is None:
+                complexity = _heuristic_complexity(classify_text or text, has_tools)
+                classified_private = _heuristic_private(classify_text or text)
+
+            slot_max = 0
+            if model == "local" or (secret_hit and model != "cloud"):
+                # Strictly local Tailnet GPUs (also forced when obvious secrets/keys are detected).
+                if complexity == "DEEP":
+                    preferred = "local-deep"
+                elif complexity == "BALANCED":
+                    preferred = "local-balanced"
+                else:
+                    preferred = "local-fast" if classifier_ok else "local-balanced"
+                target, slot_max = await asyncio.to_thread(_pick_local_fit, preferred, est_tokens)
+            elif model == "cloud":
+                # Free cloud tiers first; paid frontier only for DEEP.
+                if complexity == "DEEP":
+                    target = "cloud-deep"
+                elif complexity == "BALANCED":
+                    target = "cloud-balanced"
+                else:
+                    target = "cloud-fast"
+            else:
+                # One-way sensitivity guardrail: `auto` may escalate to private, never downgrade `auto-private`.
+                is_private = model == "auto-private" or classified_private
+                if complexity == "DEEP":
+                    target = "cloud-deep"
+                elif complexity == "BALANCED":
+                    # TODO: restore `cloud-code` for non-private once OpenCode Go ($10/mo) is subscribed.
+                    target, slot_max = await asyncio.to_thread(
+                        _pick_local_fit, "local-balanced", est_tokens
+                    )
+                elif is_private:
+                    preferred = "local-fast" if classifier_ok else "local-balanced"
+                    target, slot_max = await asyncio.to_thread(
+                        _pick_local_fit, preferred, est_tokens
+                    )
+                elif classifier_ok:
+                    fast_max = _max_input_tokens(await asyncio.to_thread(_node_slot_ctx_sync, "local-fast"))
+                    if est_tokens <= fast_max:
+                        target, slot_max = "local-fast", fast_max
+                    else:
+                        target = "cloud-fast"
+                else:
+                    target = "cloud-fast"
+
+            logger.info(
+                "route %s -> %s (complexity=%s private=%s clf_ok=%s est_tok=%d slot_max=%d tools=%s secret=%s)",
+                model,
+                target,
+                complexity,
+                classified_private,
+                classifier_ok,
+                est_tokens,
+                slot_max,
+                has_tools,
+                secret_hit,
+            )
+            data["model"] = target
+            return data
+
+
+    router_hook = TailnetAutoRouter()
   '';
 
-  modelSettings =
-    _: m:
-    {
-      cmd = concatStringsSep " " (
-        [
-          llamaServer
-          "--host 127.0.0.1"
-          "--port \${PORT}"
-          "--model ${fileIn m m.file}"
-          "--ctx-size ${toString m.contextSize}"
-          "--parallel 1"
-          "--jinja"
-          # Halves the KV cache; lets more of the model stay on the GPU.
-          "--cache-type-k q8_0"
-          "--cache-type-v q8_0"
-          "--no-webui"
-          # No -ngl/--n-cpu-moe: llama.cpp's --fit (on by default) puts as
-          # many layers and MoE experts on the GPU as the free VRAM allows
-          # and the rest in RAM, so it adapts to what else is using the GPU.
-          # Its default 1 GiB margin starves GPU apps started after the
-          # model loads (Zed renders a black window), so keep 3 GiB free.
-          "--fit-target 3072"
-        ]
-        # Image input.
-        ++ lib.optional (m.mmproj != null) "--mmproj ${fileIn m m.mmproj}"
-        ++ m.extraArgs
-      );
-      inherit (m) aliases;
-      name = m.displayName;
-      ttl = cfg.idleUnload;
-    }
-    // lib.optionalAttrs (m.description != "") { inherit (m) description; };
+  autoRouterFile = "${autoRouterDir}/auto_router.py";
 
-  settings = {
-    # Loading 25 GB from disk, or starting ComfyUI, takes a while.
-    healthCheckTimeout = 600;
-    logLevel = "info";
-    includeAliasesInList = true;
-    models =
-      mapAttrs modelSettings cfg.models
-      # llama-swap's /comfyui/ endpoint serves exactly this model ID, and
-      # keeps the open tab from holding or reloading it.
-      // lib.optionalAttrs cfg.imageGen.enable {
-        comfyui_auto = {
-          cmd = "${comfyuiStart} \${PORT}";
-          checkEndpoint = "/"; # no /health
-          ttl = cfg.idleUnload;
-          unlisted = true; # not a chat model
-        };
-      };
+  localDescriptions = {
+    local-fast = "Local fast tier (zephyrus, Qwen3.5 9B, €0 Tailnet-only)";
+    local-balanced = "Local balanced tier (legion, Qwen3.6 35B-A3B MoE, €0 Tailnet-only)";
+    local-deep = "Local deep tier (macbook-pro, Gemma 4 31B MLX, €0 Tailnet-only)";
   };
 
-  # /llm routing, the same on every machine:
-  #
-  #  1. Caddy sends /llm/... to the router (LiteLLM) of the first of
-  #     `machines` that is up (X-LLM-Route), so one router sees every
-  #     request; the clients' session IDs go along as LiteLLM's.
-  #  2. The router picks a machine for the model: a session stays on the
-  #     machine that served it (its prompt cache is there); a new one, or one
-  #     whose machine is busy, gets the first machine with no request for
-  #     that model running (max_parallel_requests 1, in `machines` order). If
-  #     every machine is busy: 429, which clients retry.
-  #  3. That machine's Caddy (X-LLM-Local) hands it to its llama-swap, or
-  #     answers 503 while ComfyUI holds its GPU (its /running lists no
-  #     catalog model), and the router tries the next machine.
-  #
-  # Everything speaks the Anthropic Messages API end to end (llama-swap
-  # serves it), so nothing is translated; Open WebUI's OpenAI requests are.
-  llamaSwap = "127.0.0.1:${toString cfg.port}";
-  machineURL = m: if m == host then "http://127.0.0.1" else "http://${m}";
-  routerDial = m: if m == host then "127.0.0.1:80" else "${m}:80";
-  # LiteLLM insists on a key; it only listens on localhost, Caddy adds it.
-  routerKey = "sk-local-llm";
-  internal = config.services.reverse-proxy.privateRanges;
-  freeBody = "\"running\":\\[(\\]|.\"model\":\"(${concatStringsSep "|" (map lib.escapeRegex (lib.attrNames cfg.models))})\")";
-
-  routerSettings = {
-    model_list = lib.concatLists (
-      lib.imap1 (
-        order: m:
-        lib.concatLists (
-          lib.mapAttrsToList (
-            id: model:
-            map (name: {
-              model_name = name;
-              litellm_params = {
-                model = "anthropic/${id}";
-                api_base = machineURL m;
-                api_key = "none";
-                extra_headers.X-LLM-Local = "1";
-                inherit order;
-                max_parallel_requests = 1;
-                # A cold model loads for a while; generations run long.
-                timeout = 1800;
-              };
-            }) ([ id ] ++ model.aliases)
-          ) cfg.models
-        )
-      ) cfg.machines
-    );
-    router_settings = {
-      optional_pre_call_checks = [ "session_affinity" ];
-      deployment_affinity_ttl_seconds = 3600;
+  localNodeEntries = lib.mapAttrsToList (name: node: {
+    model_name = name;
+    litellm_params = {
+      model = "openai/${node.model}";
+      api_base = "http://${node.host}:${toString node.port}/v1";
+      api_key = "local";
     };
-    litellm_settings = {
-      telemetry = false;
-      drop_params = true; # OpenAI parameters Anthropic has no equivalent for
+    model_info = {
+      description = localDescriptions.${name} or "Local Tailnet inference node";
     };
-    general_settings.master_key = routerKey;
-  };
+  }) cfg.nodes;
 
-  routing = ''
-    # The hops between machines: only from this machine and the tailnet
-    # (the router hop adds LiteLLM's admin key).
-    @llm-local {
-      header X-LLM-Local 1
-      remote_ip ${internal}
-    }
-    handle @llm-local {
-      reverse_proxy ${llamaSwap} {
-        health_uri /running
-        health_body `${freeBody}`
-        health_interval 3s
-        flush_interval -1
-      }
-    }
-
-    @llm-route {
-      header X-LLM-Route 1
-      remote_ip ${internal}
-    }
-    handle @llm-route {
-      reverse_proxy 127.0.0.1:${toString cfg.router.port} {
-        header_up Authorization "Bearer ${routerKey}"
-        header_up -X-Api-Key
-        flush_interval -1
-      }
-    }
-
-    handle_path /llm/* {
-      @claude header X-Claude-Code-Session-Id *
-      request_header @claude X-Litellm-Session-Id {header.X-Claude-Code-Session-Id}
-      @opencode header X-Session-Affinity *
-      request_header @opencode X-Litellm-Session-Id {header.X-Session-Affinity}
-      reverse_proxy ${concatStringsSep " " (map routerDial cfg.machines)} {
-        header_up X-LLM-Route 1
-        lb_policy first
-        lb_try_duration 5s
-        health_uri /health/liveliness
-        health_headers {
-          X-LLM-Route 1
+  hubSettings = {
+    model_list =
+      localNodeEntries
+      # --- CLOUD FAST (free high-TPS models) ---
+      ++ [
+        {
+          model_name = "cloud-fast";
+          litellm_params = {
+            model = "groq/llama-3.3-70b-versatile";
+            api_key = "os.environ/GROQ_API_KEY";
+          };
+          model_info.description = "Cloud fast tier: free high-throughput models (non-sensitive only)";
         }
-        health_interval 5s
-        health_timeout 3s
+      ]
+      ++ (map
+        (m: {
+          model_name = "cloud-fast";
+          litellm_params = {
+            model = "openai/${m}";
+            api_base = "https://router.bynara.id/v1";
+            api_key = "os.environ/NARAROUTER_API_KEY";
+          };
+          model_info.description = "Cloud fast tier: free high-throughput models (non-sensitive only)";
+        })
+        [
+          "glm-5.3-flash-free"
+          "mistral-medium-free"
+        ]
+      )
+      ++ (map
+        (m: {
+          model_name = "cloud-fast";
+          litellm_params = {
+            model = "openai/${m}";
+            api_base = "https://zenmux.ai/api/v1";
+            api_key = "os.environ/ZENMUX_API_KEY";
+          };
+          model_info.description = "Cloud fast tier: free high-throughput models (non-sensitive only)";
+        })
+        [
+          "deepseek/deepseek-v4-flash"
+          "z-ai/glm-4.7-flash-free"
+        ]
+      )
+      # --- CLOUD BALANCED (strong free coding & reasoning models) ---
+      ++ (map
+        (m: {
+          model_name = "cloud-balanced";
+          litellm_params = {
+            model = "openrouter/${m}";
+            api_key = "os.environ/OPENROUTER_API_KEY";
+          };
+          model_info.description = "Cloud balanced tier: strong free models (non-sensitive only)";
+        })
+        [
+          "z-ai/glm-5.3:free"
+          "nvidia/nemotron-3-ultra-550b-a55b:free"
+          "prime-intellect/intellect-4:free"
+          "google/gemma-4-31b-it:free"
+          "recursive/flint-v1.1:free"
+        ]
+      )
+      ++ (map
+        (m: {
+          model_name = "cloud-balanced";
+          litellm_params = {
+            model = "openai/${m}";
+            api_base = "https://router.bynara.id/v1";
+            api_key = "os.environ/NARAROUTER_API_KEY";
+          };
+          model_info.description = "Cloud balanced tier: strong free models (non-sensitive only)";
+        })
+        [
+          "deepseek-v4.1-flash"
+          "gpt-6-luna-free"
+        ]
+      )
+      ++ [
+        {
+          model_name = "cloud-balanced";
+          litellm_params = {
+            model = "openai/deepseek/deepseek-v4-pro-0813-free";
+            api_base = "https://api.tokenrouter.com/v1";
+            api_key = "os.environ/TOKENROUTER_API_KEY";
+          };
+          model_info.description = "Cloud balanced tier: strong free models (non-sensitive only)";
+        }
+        {
+          model_name = "cloud-balanced";
+          litellm_params = {
+            model = "openai/deepseek/deepseek-v4.1-flash";
+            api_base = "https://zenmux.ai/api/v1";
+            api_key = "os.environ/ZENMUX_API_KEY";
+          };
+          model_info.description = "Cloud balanced tier: strong free models (non-sensitive only)";
+        }
+      ]
+      # TODO(subscription): OpenCode Go ($10/mo) is not subscribed yet, so
+      # `cloud-code` is disabled to avoid failed requests on every fallback.
+      # Once subscribed, add OPENCODE_API_KEY to Bitwarden (`ai-agents-secrets`),
+      # run `ai-secrets-sync --restart`, and uncomment this block (plus the
+      # `cloud-code` references in `auto_router.py` and `fallbacks`).
+      # ++ (map
+      #   (m: {
+      #     model_name = "cloud-code";
+      #     litellm_params = {
+      #       model = "opencode_go/${m}";
+      #       api_key = "os.environ/OPENCODE_API_KEY";
+      #     };
+      #     model_info.description = "Cloud coding tier (OpenCode Go subscription)";
+      #   })
+      #   [
+      #     "kimi-k3"
+      #     "kimi-k3.1-pro"
+      #     "kimi-k2.7-code"
+      #     "minimax-m3"
+      #     "minimax-m3.1-flash"
+      #     "glm-5.3"
+      #     "glm-5.3-flash"
+      #     "deepseek-v4-pro"
+      #     "deepseek-v4.1-flash"
+      #     "qwen3.8-max"
+      #     "qwen3.8-flash"
+      #     "grok-4.7"
+      #     "gpt-6-luna"
+      #     "mimo-v2.6-pro"
+      #   ]
+      # )
+      ++ [
+        # --- CLOUD DEEP / FRONTIER (paid, direct aliases + cost-ordered pool) ---
+        {
+          model_name = "cloud-neon";
+          litellm_params = {
+            model = "gemini/gemini-4-neon";
+            api_key = "os.environ/GEMINI_API_KEY";
+          };
+          model_info.description = "Direct paid alias: Gemini 4 Neon (AI Studio)";
+        }
+        {
+          model_name = "cloud-carbon";
+          litellm_params = {
+            model = "gemini/gemini-4-carbon";
+            api_key = "os.environ/GEMINI_API_KEY";
+          };
+          model_info.description = "Direct paid alias: Gemini 4 Carbon (AI Studio)";
+        }
+        {
+          model_name = "cloud-sonnet";
+          litellm_params = {
+            model = "openrouter/anthropic/claude-sonnet-5.6";
+            api_key = "os.environ/OPENROUTER_API_KEY";
+          };
+          model_info.description = "Direct paid alias: Claude Sonnet 5.6 (OpenRouter)";
+        }
+        {
+          model_name = "cloud-opus";
+          litellm_params = {
+            model = "openrouter/anthropic/claude-opus-5.6";
+            api_key = "os.environ/OPENROUTER_API_KEY";
+          };
+          model_info.description = "Direct paid alias: Claude Opus 5.6 (OpenRouter)";
+        }
+        {
+          # Deterministic cost order via fallbacks: Neon -> Carbon -> Sonnet -> Opus -> local-balanced.
+          model_name = "cloud-deep";
+          litellm_params = {
+            model = "gemini/gemini-4-neon";
+            api_key = "os.environ/GEMINI_API_KEY";
+          };
+          model_info.description = "Cloud deep tier: paid frontier, cost-ordered (Gemini -> Sonnet -> Opus)";
+        }
+
+        # --- TOP-LEVEL CATEGORY & SMART ROUTED ENTRYPOINTS ---
+        {
+          model_name = "local";
+          litellm_params = {
+            model = "openai/${balancedNode.model}";
+            api_base = "http://${balancedNode.host}:${toString balancedNode.port}/v1";
+            api_key = "local";
+          };
+          model_info.description = "Top-level local router: picks local-fast/balanced/deep (strictly Tailnet, €0)";
+        }
+        {
+          model_name = "cloud";
+          litellm_params = {
+            model = "groq/llama-3.3-70b-versatile";
+            api_key = "os.environ/GROQ_API_KEY";
+          };
+          model_info.description = "Top-level cloud router: picks cloud-fast/balanced/deep (free tiers first)";
+        }
+        {
+          # TODO: switch default fallback target to opencode_go/kimi-k3 once OpenCode Go is subscribed.
+          model_name = "auto";
+          litellm_params = {
+            model = "openai/${balancedNode.model}";
+            api_base = "http://${balancedNode.host}:${toString balancedNode.port}/v1";
+            api_key = "local";
+          };
+          model_info.description = "Smart router: picks best cost/capability tier with automatic sensitivity escalation";
+        }
+        {
+          model_name = "auto-private";
+          litellm_params = {
+            model = "openai/${balancedNode.model}";
+            api_base = "http://${balancedNode.host}:${toString balancedNode.port}/v1";
+            api_key = "local";
+          };
+          model_info.description = "Private smart router: local + trusted paid cloud only (skips 3rd-party free routers)";
+        }
+
+        # --- WILDCARD PASSTHROUGH (direct provider/model calls, e.g. from Hermes) ---
+        {
+          model_name = "openrouter/*";
+          litellm_params = {
+            model = "openrouter/*";
+            api_key = "os.environ/OPENROUTER_API_KEY";
+          };
+          model_info.description = "Wildcard passthrough to OpenRouter models";
+        }
+        {
+          model_name = "groq/*";
+          litellm_params = {
+            model = "groq/*";
+            api_key = "os.environ/GROQ_API_KEY";
+          };
+          model_info.description = "Wildcard passthrough to Groq models";
+        }
+        {
+          model_name = "gemini/*";
+          litellm_params = {
+            model = "gemini/*";
+            api_key = "os.environ/GEMINI_API_KEY";
+          };
+          model_info.description = "Wildcard passthrough to Google Gemini models";
+        }
+      ];
+
+    litellm_settings = {
+      callbacks = [ "auto_router.router_hook" ];
+      telemetry = false;
+      drop_params = true;
+      num_retries = 2;
+      request_timeout = 120;
+      fallbacks = [
+        # Local tiers stay strictly on Tailnet (€0, never leak to cloud).
+        { local-fast = [ "local-balanced" ]; }
+        {
+          local-balanced = [
+            "local-deep"
+            # TODO: re-add "cloud-code" once OpenCode Go is subscribed (non-private callers only).
+          ];
+        }
+        { local-deep = [ "local-balanced" ]; }
+        { local = [ "local-balanced" ]; }
+
+        # Free cloud tiers cross-fallback before touching local GPU.
+        {
+          cloud-fast = [
+            "cloud-balanced"
+            "local-fast"
+          ];
+        }
+        {
+          cloud-balanced = [
+            "cloud-fast"
+            "local-balanced"
+            # TODO: re-add "cloud-code" once OpenCode Go is subscribed.
+          ];
+        }
+        # TODO: uncomment once OpenCode Go is subscribed.
+        # {
+        #   # Fall back to local rather than silently burning paid OpenRouter frontier credits.
+        #   cloud-code = [ "local-balanced" ];
+        # }
+        {
+          cloud = [
+            "cloud-balanced"
+            "cloud-fast"
+            "local-balanced"
+          ];
+        }
+
+        # Direct paid aliases stay within their vendor family.
+        { cloud-neon = [ "cloud-carbon" ]; }
+        { cloud-carbon = [ "cloud-neon" ]; }
+        { cloud-sonnet = [ "cloud-opus" ]; }
+        { cloud-opus = [ "cloud-sonnet" ]; }
+
+        # Cost-ordered frontier chain: Gemini first -> Sonnet -> Opus -> local.
+        {
+          cloud-deep = [
+            "cloud-carbon"
+            "cloud-sonnet"
+            "cloud-opus"
+            "local-balanced"
+          ];
+        }
+      ];
+    };
+  }
+  // (
+    if cfg.hub.masterKey != null then
+      { general_settings.master_key = cfg.hub.masterKey; }
+    else
+      {
+        # Tailnet + loopback only (enforced by firewall and Caddy remote_ip).
+        # LITELLM_MASTER_KEY from secrets.env is still enforced when provided.
+        general_settings.dangerously_permit_weak_or_unset_master_key = true;
+      }
+  );
+
+  hubConfigFile = settingsFormat.generate "litellm.yaml" cfg.hub.settings;
+
+  mkTailnetProxy = port: backendPort: ''
+    :${toString port} {
+      @outside not remote_ip ${internal}
+      handle @outside {
+        abort
+      }
+      reverse_proxy 127.0.0.1:${toString backendPort} {
         flush_interval -1
       }
     }
@@ -275,351 +817,211 @@ let
 in
 {
   options.services.local-ai = {
-    enable = mkEnableOption "local LLMs served by llama-swap";
+    enable = mkEnableOption "local Tailnet AI node (llama-server / MLX + optional LiteLLM hub and Whisper STT)";
+
+    role = mkOption {
+      type = types.enum [
+        "coder"
+        "reason"
+        "fast"
+      ];
+      description = "Role of this host in the 3-node Tailnet AI cluster.";
+    };
+
+    engine = mkOption {
+      type = types.enum [
+        "llama-cpp"
+        "mlx"
+      ];
+      default = "llama-cpp";
+      description = "Inference backend used on this host.";
+    };
 
     port = mkOption {
       type = types.port;
-      default = 9292;
-      description = "Port llama-swap listens on (OpenAI and Anthropic API).";
+      default =
+        {
+          coder = 8081;
+          reason = 8082;
+          fast = 8083;
+        }
+        .${cfg.role};
+      description = "Tailnet-only Caddy port exposing this node's OpenAI-compatible API.";
     };
 
-    idleUnload = mkOption {
-      type = types.ints.unsigned;
-      default = 1800;
-      description = "Seconds without requests before a model is unloaded and its memory freed.";
+    backendPort = mkOption {
+      type = types.port;
+      default = cfg.port + 1000;
+      description = "Loopback port the local inference server listens on.";
     };
 
     llamaCpp = mkOption {
       type = types.package;
       default = pkgs.llama-cpp;
-      defaultText = lib.literalExpression "pkgs.llama-cpp (Metal on macOS)";
-      description = "llama.cpp build that provides llama-server; the NixOS half picks one for services.local-ai.gpuAcceleration.";
-    };
-
-    machines = mkOption {
-      type = types.listOf types.str;
-      default = [
-        "legion"
-        "zephyrus"
-        "macbook-pro"
-      ];
-      example = [
-        "zephyrus"
-        "macbook-pro"
-      ];
-      description = ''
-        Machines running this catalog (their MagicDNS names), the preferred
-        one first: /llm goes to the first that is up.
-      '';
-    };
-
-    webui = {
-      enable = mkEnableOption "Open WebUI (chat UI for the local models) at http://<host>/" // {
-        default = true;
-      };
-      port = mkOption {
-        type = types.port;
-        default = 8080;
-        description = "Its port on localhost (reached through the reverse proxy).";
-      };
-      environment = mkOption {
-        type = types.attrsOf types.str;
-        readOnly = true;
-        internal = true;
-        description = "Its settings, the same on every platform.";
-        default = {
-          ENABLE_OLLAMA_API = "False";
-          # Routed like every client, so its requests count towards "busy".
-          OPENAI_API_BASE_URL = "http://127.0.0.1/llm/v1";
-          OPENAI_API_KEY = "none"; # the proxy adds the router's key
-          # Same model as the chat, so title/tag generation doesn't swap
-          # the loaded model out.
-          TASK_MODEL_EXTERNAL = "coder";
-          # Single user on a private tailnet.
-          WEBUI_AUTH = "False";
-          # No telemetry (services.open-webui's defaults, which this replaces).
-          SCARF_NO_ANALYTICS = "True";
-          DO_NOT_TRACK = "True";
-          ANONYMIZED_TELEMETRY = "False";
-        };
-      };
-    };
-
-    imageGen = {
-      enable = mkEnableOption "ComfyUI for image and video generation, at http://<host>/comfyui/";
-    };
-
-    comfyui = {
-      package = mkOption {
-        type = types.package;
-        default = pkgs.comfyui;
-        defaultText = lib.literalExpression "pkgs.comfyui";
-        description = "ComfyUI build (the NixOS half picks a CUDA one).";
-      };
-      dataDir = mkOption {
-        type = types.str;
-        description = "ComfyUI's models, custom nodes, inputs and outputs (set per platform).";
-      };
-      models = mkOption {
-        description = ''
-          ComfyUI models downloaded ahead of time (with the LLMs), each a
-          file in a Hugging Face repo and the ComfyUI model type it is.
-        '';
-        type = types.listOf (
-          types.submodule {
-            options = {
-              repo = mkOption { type = types.str; };
-              file = mkOption {
-                type = types.str;
-                description = "Path in `repo`.";
-              };
-              dir = mkOption {
-                type = types.enum [
-                  "diffusion_models"
-                  "text_encoders"
-                  "vae"
-                  "loras"
-                ];
-                description = "ComfyUI model type (models/ subfolder) it belongs to.";
-              };
-            };
-          }
-        );
-        # Qwen-Image-2512 (images) and Wan 2.2 5B (video, text or image to
-        # video): the files ComfyUI's own templates for them load. macOS
-        # can't run fp8 weights (no fp8 on MPS), so it gets GGUF versions
-        # (ComfyUI-GGUF's "Unet Loader (GGUF)" / "CLIPLoader (GGUF)" nodes
-        # in place of the templates' loaders); same VAEs.
-        default =
-          let
-            qwen = "Comfy-Org/Qwen-Image";
-            wan = "Comfy-Org/Wan-2.2";
-          in
-          [
-            {
-              repo = qwen;
-              file = "split_files/vae/qwen_image_vae.safetensors";
-              dir = "vae";
-            }
-            {
-              repo = wan;
-              file = "split_files/vae/wan2.2_vae.safetensors";
-              dir = "vae";
-            }
-          ]
-          ++ (
-            if isDarwin then
-              [
-                {
-                  repo = "unsloth/Qwen-Image-2512-GGUF";
-                  file = "qwen-image-2512-Q4_K_M.gguf"; # 13.2 GB
-                  dir = "diffusion_models";
-                }
-                {
-                  repo = "unsloth/Qwen2.5-VL-7B-Instruct-GGUF";
-                  file = "Qwen2.5-VL-7B-Instruct-Q8_0.gguf"; # 8 GB
-                  dir = "text_encoders";
-                }
-                {
-                  # Next to it: the loader looks for it (Qwen-Image-Edit).
-                  repo = "unsloth/Qwen2.5-VL-7B-Instruct-GGUF";
-                  file = "mmproj-F16.gguf"; # 1.3 GB
-                  dir = "text_encoders";
-                }
-                {
-                  repo = "QuantStack/Wan2.2-TI2V-5B-GGUF";
-                  file = "Wan2.2-TI2V-5B-Q8_0.gguf"; # 5.4 GB
-                  dir = "diffusion_models";
-                }
-                {
-                  repo = "city96/umt5-xxl-encoder-gguf";
-                  file = "umt5-xxl-encoder-Q8_0.gguf"; # 6 GB
-                  dir = "text_encoders";
-                }
-              ]
-            else
-              [
-                {
-                  repo = qwen;
-                  file = "split_files/diffusion_models/qwen_image_2512_fp8_e4m3fn.safetensors"; # 20.4 GB
-                  dir = "diffusion_models";
-                }
-                {
-                  repo = qwen;
-                  file = "split_files/text_encoders/qwen_2.5_vl_7b_fp8_scaled.safetensors"; # 9.3 GB
-                  dir = "text_encoders";
-                }
-                {
-                  repo = wan;
-                  file = "split_files/diffusion_models/wan2.2_ti2v_5B_fp16.safetensors"; # 9.9 GB
-                  dir = "diffusion_models";
-                }
-                {
-                  repo = wan;
-                  file = "split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors"; # 6.7 GB
-                  dir = "text_encoders";
-                }
-              ]
-          );
-      };
-    };
-
-    models = mkOption {
-      description = ''
-        Model catalog: model ID -> GGUF on Hugging Face. Clients use the ID or
-        an alias (`coder`, `small`), so swapping the model behind an alias
-        needs no client change.
-      '';
-      type = types.attrsOf (
-        types.submodule {
-          options = {
-            repo = mkOption {
-              type = types.str;
-              example = "unsloth/Qwen3.6-35B-A3B-GGUF";
-              description = "Hugging Face repository.";
-            };
-            file = mkOption {
-              type = types.str;
-              example = "Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf";
-              description = "GGUF file in `repo` (one quantisation).";
-            };
-            mmproj = mkOption {
-              type = types.nullOr types.str;
-              default = null;
-              example = "mmproj-F16.gguf";
-              description = "Vision projector in `repo`, for image input.";
-            };
-            displayName = mkOption {
-              type = types.str;
-              default = "";
-            };
-            description = mkOption {
-              type = types.str;
-              default = "";
-            };
-            aliases = mkOption {
-              type = types.listOf types.str;
-              default = [ ];
-            };
-            contextSize = mkOption {
-              type = types.ints.positive;
-              # Claude Code's system prompt alone is ~25k tokens.
-              default = 65536;
-            };
-            extraArgs = mkOption {
-              type = types.listOf types.str;
-              default = [ ];
-              description = "Extra llama-server arguments (sampling, etc.).";
-            };
-          };
-        }
-      );
-      default = {
-        # Best open coding model for 32 GB right now (Nov 2026): SWE-bench
-        # Verified 73.4, 35B total / 3B active, so it runs at interactive
-        # speed with its experts in RAM (zephyrus) or on an M1 Pro.
-        "qwen3.6-35b-a3b" = {
-          repo = "unsloth/Qwen3.6-35B-A3B-GGUF";
-          file =
-            if isDarwin then
-              # 17.7 GB: leaves the Mac room for apps besides the model.
-              "Qwen3.6-35B-A3B-UD-IQ4_XS.gguf"
-            else
-              "Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf"; # 22.4 GB
-          mmproj = "mmproj-F16.gguf"; # 0.9 GB
-          displayName = "Qwen3.6 35B-A3B";
-          description = "Main coding agent model";
-          aliases = [ "coder" ];
-          # Qwen's recommended sampling for coding (thinking mode).
-          extraArgs = [
-            "--temp 0.6"
-            "--top-p 0.95"
-            "--top-k 20"
-            "--min-p 0"
-          ];
-        };
-        # Challenger: Recursive Flint (Oct 2026), 40B / 2.5B active, vendor
-        # SWE-bench Verified 74.2. Not yet independently benchmarked.
-        flint = {
-          repo = "unsloth/flint-GGUF";
-          file =
-            if isDarwin then
-              "flint-UD-Q3_K_XL.gguf" # 18.5 GB
-            else
-              "flint-UD-Q4_K_XL.gguf"; # 25 GB
-          displayName = "Recursive Flint 40B-A2.5B";
-          description = "Coding agent model (challenger)";
-        };
-        # Fits entirely in VRAM: quick edits, chat, Open WebUI tasks.
-        "qwen3.5-9b" = {
-          repo = "unsloth/Qwen3.5-9B-GGUF";
-          file = "Qwen3.5-9B-UD-Q4_K_XL.gguf"; # 6 GB
-          mmproj = "mmproj-F16.gguf";
-          displayName = "Qwen3.5 9B";
-          description = "Small fast model";
-          aliases = [ "small" ];
-        };
-      };
+      defaultText = lib.literalExpression "pkgs.llama-cpp";
+      description = "llama.cpp package providing llama-server.";
     };
 
     modelDir = mkOption {
       type = types.str;
-      description = "Where the model files are downloaded to (set per platform).";
+      description = "Directory where GGUF model files are stored (set per platform).";
     };
 
-    router = {
+    model = {
+      alias = mkOption {
+        type = types.str;
+        default = "local-${cfg.role}";
+        description = "Model alias served by the local inference server.";
+      };
+      repo = mkOption {
+        type = types.str;
+        default = defaultModels.${cfg.role}.repo;
+        description = "Hugging Face repository for the GGUF model.";
+      };
+      file = mkOption {
+        type = types.str;
+        default = defaultModels.${cfg.role}.file;
+        description = "GGUF filename inside model.repo.";
+      };
+      mlxModel = mkOption {
+        type = types.nullOr types.str;
+        default = defaultModels.${cfg.role}.mlxModel;
+        description = "Hugging Face MLX model ID when engine = \"mlx\".";
+      };
+      contextSize = mkOption {
+        type = types.ints.positive;
+        default = roleDefaults.${cfg.role}.contextSize;
+        description = "Context window size in tokens.";
+      };
+      parallel = mkOption {
+        type = types.ints.positive;
+        default = roleDefaults.${cfg.role}.parallel;
+        description = "Maximum concurrent decoding slots for llama-server (ctx-size is split evenly across slots).";
+      };
+      extraArgs = mkOption {
+        type = types.listOf types.str;
+        default = defaultModels.${cfg.role}.extraArgs;
+        description = "Extra command-line arguments passed to llama-server.";
+      };
+    };
+
+    nodes = mkOption {
+      type = types.attrsOf (
+        types.submodule {
+          options = {
+            host = mkOption { type = types.str; };
+            port = mkOption { type = types.port; };
+            model = mkOption { type = types.str; };
+            contextSize = mkOption {
+              type = types.nullOr types.ints.positive;
+              default = null;
+            };
+            parallel = mkOption {
+              type = types.nullOr types.ints.positive;
+              default = null;
+            };
+          };
+        }
+      );
+      default = nodeDefaults;
+      description = "Local Tailnet inference nodes wired into LiteLLM's model_list.";
+    };
+
+    hub = {
+      enable = mkEnableOption "LiteLLM unified Tailnet AI hub";
       port = mkOption {
         type = types.port;
         default = 4000;
-        description = "Port of the router (LiteLLM) on localhost.";
+        description = "Tailnet-only Caddy port for the LiteLLM hub.";
+      };
+      backendPort = mkOption {
+        type = types.port;
+        default = 5000;
+        description = "Loopback port LiteLLM listens on.";
+      };
+      masterKey = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        description = "Optional LiteLLM proxy master key (when null, LiteLLM reads LITELLM_MASTER_KEY from the environment or runs without auth over the tailnet).";
+      };
+      environmentFile = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        description = "Optional runtime env file with cloud provider API keys.";
       };
       settings = mkOption {
         inherit (settingsFormat) type;
         readOnly = true;
         internal = true;
-        default = routerSettings;
+        default = hubSettings;
         description = "Generated LiteLLM configuration.";
+      };
+      configFile = mkOption {
+        type = types.path;
+        readOnly = true;
+        internal = true;
+        default = hubConfigFile;
+        description = "Path to the generated LiteLLM YAML config.";
+      };
+      autoRouterFile = mkOption {
+        type = types.path;
+        readOnly = true;
+        internal = true;
+        default = autoRouterFile;
+        description = "Path to the generated auto_router.py LiteLLM callback.";
+      };
+    };
+
+    router = {
+      port = mkOption {
+        type = types.port;
+        readOnly = true;
+        default = cfg.hub.port;
+        description = "Port of the LiteLLM hub (alias for hub.port).";
+      };
+      masterKey = mkOption {
+        type = types.nullOr types.str;
+        readOnly = true;
+        default = cfg.hub.masterKey;
+        description = "Master key of the LiteLLM hub (alias for hub.masterKey).";
+      };
+    };
+
+    stt = {
+      enable = mkEnableOption "local Whisper speech-to-text server (whisper.cpp, exposed via Caddy at /whisper)";
+      backendPort = mkOption {
+        type = types.port;
+        default = 9090;
+        description = "Loopback port whisper-server listens on.";
+      };
+      modelPath = mkOption {
+        type = types.str;
+        default = "${cfg.modelDir}/ggml-large-v3-turbo.bin";
+        description = "Path to the GGML Whisper model file.";
       };
     };
 
     pullCommand = mkOption {
-      type = types.path;
+      type = types.package;
       readOnly = true;
       internal = true;
       default = pullCommand;
-      description = "Downloads (or updates) every catalog model into modelDir.";
-    };
-
-    settings = mkOption {
-      inherit (settingsFormat) type;
-      readOnly = true;
-      internal = true;
-      default = settings;
-      description = "Generated llama-swap settings (for services.llama-swap.settings).";
+      description = "Downloads the configured GGUF model (and Whisper model if enabled) into modelDir.";
     };
   };
 
   config = mkIf cfg.enable {
-    assertions = [
-      {
-        assertion = lib.elem host cfg.machines;
-        message = "services.local-ai.machines must include this machine (${host}).";
-      }
-    ];
-
-    environment.systemPackages = [
-      cfg.llamaCpp # llama-cli, llama-bench for trying models by hand
-    ];
+    environment.systemPackages = lib.optional (cfg.engine == "llama-cpp") cfg.llamaCpp;
 
     services.reverse-proxy = {
       enable = true;
-      # Open WebUI can't run under a sub-path.
-      routes."/" = mkIf cfg.webui.enable { to = "127.0.0.1:${toString cfg.webui.port}"; };
-      routes."/comfyui" = mkIf cfg.imageGen.enable {
-        to = llamaSwap;
-        strip = false; # llama-swap's own /comfyui/ endpoint
+      extraSites =
+        mkTailnetProxy cfg.port cfg.backendPort
+        + lib.optionalString cfg.hub.enable (mkTailnetProxy cfg.hub.port cfg.hub.backendPort);
+      routes."/whisper" = mkIf cfg.stt.enable {
+        to = "127.0.0.1:${toString cfg.stt.backendPort}";
+        strip = true;
       };
-      extraConfig = routing;
     };
   };
 }

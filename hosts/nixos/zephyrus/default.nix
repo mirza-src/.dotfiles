@@ -132,9 +132,10 @@
     cache.enable = true;
     builder.hosts.legion = { };
   };
+  # Tailnet local-fast / classifier node (RTX 5070 Ti 12GB).
   services.local-ai = {
     enable = true;
-    imageGen.enable = true;
+    role = "fast";
   };
 
   networking.vpn.hs-fulda = {

@@ -1,16 +1,12 @@
-# NixOS half of services.local-ai (catalog, llama-swap config and routes in
-# ../common/local-ai.nix): llama-swap with a GPU build of llama.cpp and
-# PyTorch (ComfyUI), the llama-models service that downloads the models
-# ahead of time, and Open WebUI.
-#
-# ComfyUI's models and custom nodes: /var/lib/llama-swap/comfyui.
+# NixOS half of services.local-ai (../common/services/local-ai.nix):
+# runs llama-models, llama-server, and optional LiteLLM hub and whisper-server
+# on 127.0.0.1 behind Tailnet-only Caddy reverse proxies.
 {
   config,
   lib,
   pkgs,
   ...
 }:
-
 let
   inherit (lib)
     mkIf
@@ -19,9 +15,7 @@ let
     ;
   cfg = config.services.local-ai;
 
-  # nixpkgs built with CUDA, the configuration cache.nixos-cuda.org builds:
-  # its llama.cpp and PyTorch come prebuilt from there instead of from a
-  # local multi-hour build.
+  # nixpkgs built with CUDA (cached on cache.nixos-cuda.org).
   pkgsCuda = import pkgs.path {
     inherit (pkgs.stdenv.hostPlatform) system;
     config = config.nixpkgs.config // {
@@ -35,6 +29,14 @@ let
     vulkan = pkgs.llama-cpp.override { vulkanSupport = true; };
     cpu = pkgs.llama-cpp;
   };
+
+  whisperPkg =
+    if cfg.gpuAcceleration == "cuda" then
+      (pkgsCuda.whisper-cpp or pkgs.whisper-cpp)
+    else
+      pkgs.whisper-cpp;
+
+  modelPath = "${cfg.modelDir}/${cfg.model.repo}/${cfg.model.file}";
 in
 {
   options.services.local-ai = {
@@ -46,84 +48,181 @@ in
         "cpu"
       ];
       default = "cuda";
-      description = "llama.cpp backend.";
+      description = "llama.cpp GPU acceleration backend.";
     };
   };
 
-  config = mkIf cfg.enable (
-    lib.mkMerge [
+  config = mkIf cfg.enable {
+    assertions = [
       {
-        assertions = [
-          {
-            assertion = cfg.gpuAcceleration != "cuda" || config.hardware.gpu.nvidia.enable;
-            message = "services.local-ai.gpuAcceleration = \"cuda\" needs hardware.gpu.nvidia.enable.";
-          }
-        ];
-
-        services.local-ai = {
-          llamaCpp = llamaCppFor.${cfg.gpuAcceleration};
-          modelDir = lib.mkDefault "/var/cache/llama-swap/models";
-          comfyui = {
-            package = lib.mkDefault (if cfg.gpuAcceleration == "cuda" then pkgsCuda.comfyui else pkgs.comfyui);
-            dataDir = lib.mkDefault "/var/lib/llama-swap/comfyui";
-          };
-        };
-
-        # Idle llama-swap holds no model, so it can always run.
-        services.llama-swap = {
-          enable = true;
-          listenAddress = "127.0.0.1"; # reached through the reverse proxy
-          inherit (cfg) port settings;
-        };
-
-        # The /llm router (see ../common/local-ai.nix).
-        services.litellm = {
-          enable = true;
-          host = "127.0.0.1";
-          inherit (cfg.router) port settings;
-        };
-
-        # Downloads the catalog's models at boot and after a rebuild that
-        # changed it (only what's missing or updated), retrying while offline.
-        # Same dynamic user and cache directory as llama-swap, which reads them.
-        systemd.services.llama-models = {
-          description = "Download the llama-swap models";
-          wantedBy = [ "multi-user.target" ];
-          wants = [ "network-online.target" ];
-          after = [ "network-online.target" ];
-          serviceConfig = {
-            Type = "exec"; # don't block multi-user.target / graphical.target while downloading
-            RemainAfterExit = true; # so a changed catalog re-runs it on switch
-            ExecStart = cfg.pullCommand;
-            Restart = "on-failure";
-            RestartSec = "10min";
-            DynamicUser = true;
-            User = "llama-swap";
-            CacheDirectory = "llama-swap";
-            Nice = 19;
-            IOSchedulingClass = "idle";
-          };
-        };
+        assertion = cfg.gpuAcceleration != "cuda" || config.hardware.gpu.nvidia.enable;
+        message = "services.local-ai.gpuAcceleration = \"cuda\" needs hardware.gpu.nvidia.enable.";
       }
+      {
+        assertion = cfg.engine == "llama-cpp";
+        message = "services.local-ai.engine = \"mlx\" is only supported on macOS.";
+      }
+    ];
 
-      (mkIf cfg.webui.enable {
-        services.open-webui = {
-          enable = true;
-          host = "127.0.0.1";
-          inherit (cfg.webui) port environment;
-        };
-      })
+    services.local-ai = {
+      llamaCpp = llamaCppFor.${cfg.gpuAcceleration};
+      modelDir = lib.mkDefault "/var/cache/local-ai/models";
+      hub.environmentFile = lib.mkDefault "/var/lib/litellm/secrets.env";
+    };
 
-      (mkIf cfg.imageGen.enable {
-        systemd.services.llama-swap = {
-          environment.HOME = "/var/lib/llama-swap";
-          serviceConfig = {
-            StateDirectory = "llama-swap"; # ComfyUI's dataDir
-            # PyTorch generates code at run time.
-            MemoryDenyWriteExecute = lib.mkForce false;
-          };
-        };
-      })
+    users.users.local-ai = {
+      isSystemUser = true;
+      group = "local-ai";
+      extraGroups = [
+        "video"
+        "render"
+      ];
+    };
+    users.groups.local-ai = { };
+
+    systemd.tmpfiles.rules = [
+      "d ${cfg.modelDir} 0755 local-ai local-ai -"
+    ];
+
+    networking.firewall.interfaces.tailscale0.allowedTCPPorts = [
+      cfg.port
     ]
-  );
+    ++ lib.optional cfg.hub.enable cfg.hub.port;
+
+    systemd.services.llama-models = {
+      description = "Download local-ai models";
+      wantedBy = [ "multi-user.target" ];
+      wants = [ "network-online.target" ];
+      after = [ "network-online.target" ];
+      serviceConfig = {
+        Type = "exec";
+        RemainAfterExit = true;
+        ExecStart = "${cfg.pullCommand}";
+        Restart = "on-failure";
+        RestartSec = "10min";
+        User = "local-ai";
+        Group = "local-ai";
+        CacheDirectory = "local-ai";
+        Nice = 19;
+        IOSchedulingClass = "idle";
+      };
+    };
+
+    systemd.services.llama-server = {
+      description = "llama.cpp inference server (${cfg.model.alias})";
+      wantedBy = [ "multi-user.target" ];
+      wants = [ "llama-models.service" ];
+      after = [
+        "network-online.target"
+        "llama-models.service"
+      ];
+      environment = lib.optionalAttrs (cfg.gpuAcceleration == "cuda") {
+        LD_LIBRARY_PATH = "/run/opengl-driver/lib";
+      };
+      unitConfig.StartLimitIntervalSec = 0;
+      serviceConfig = {
+        ExecStartPre = "${pkgs.coreutils}/bin/test -s ${lib.escapeShellArg modelPath}";
+        ExecStart = lib.escapeShellArgs (
+          [
+            "${cfg.llamaCpp}/bin/llama-server"
+            "--host"
+            "127.0.0.1"
+            "--port"
+            (toString cfg.backendPort)
+            "--model"
+            modelPath
+            "--alias"
+            cfg.model.alias
+            "--ctx-size"
+            (toString cfg.model.contextSize)
+            "--flash-attn"
+            "on"
+            "--cache-type-k"
+            "q8_0"
+            "--cache-type-v"
+            "q8_0"
+            "--n-gpu-layers"
+            "99"
+            "--parallel"
+            (toString cfg.model.parallel)
+            "--cont-batching"
+            "--jinja"
+            "--no-webui"
+          ]
+          ++ cfg.model.extraArgs
+        );
+        Restart = "on-failure";
+        RestartSec = "30s";
+        User = "local-ai";
+        Group = "local-ai";
+      };
+    };
+
+    systemd.services.litellm = mkIf cfg.hub.enable {
+      description = "LiteLLM unified Tailnet AI hub";
+      wantedBy = [ "multi-user.target" ];
+      wants = [ "network-online.target" ];
+      after = [ "network-online.target" ];
+      environment = {
+        PYTHONPATH = builtins.dirOf (toString cfg.hub.autoRouterFile);
+        LITELLM_NON_ROOT = "true";
+        LITELLM_UI_PATH = "/var/lib/litellm-proxy/ui";
+        CUSTOM_TIKTOKEN_CACHE_DIR = "/var/cache/litellm/tiktoken";
+      };
+      serviceConfig = {
+        ExecStart = lib.escapeShellArgs [
+          (lib.getExe pkgs.litellm)
+          "--host"
+          "127.0.0.1"
+          "--port"
+          (toString cfg.hub.backendPort)
+          "--config"
+          (toString cfg.hub.configFile)
+        ];
+        Restart = "on-failure";
+        RestartSec = "5s";
+        DynamicUser = true;
+        StateDirectory = "litellm-proxy";
+        CacheDirectory = "litellm";
+        EnvironmentFile = mkIf (cfg.hub.environmentFile != null) [
+          "-${cfg.hub.environmentFile}"
+        ];
+      };
+    };
+
+    systemd.services.whisper-server = mkIf cfg.stt.enable {
+      description = "whisper.cpp speech-to-text server";
+      wantedBy = [ "multi-user.target" ];
+      wants = [ "llama-models.service" ];
+      after = [
+        "network-online.target"
+        "llama-models.service"
+      ];
+      environment = lib.optionalAttrs (cfg.gpuAcceleration == "cuda") {
+        LD_LIBRARY_PATH = "/run/opengl-driver/lib";
+      };
+      unitConfig.StartLimitIntervalSec = 0;
+      serviceConfig = {
+        RuntimeDirectory = "whisper-server";
+        WorkingDirectory = "/run/whisper-server";
+        ExecStartPre = "${pkgs.coreutils}/bin/test -s ${lib.escapeShellArg cfg.stt.modelPath}";
+        ExecStart = lib.escapeShellArgs [
+          "${whisperPkg}/bin/whisper-server"
+          "--host"
+          "127.0.0.1"
+          "--port"
+          (toString cfg.stt.backendPort)
+          "--model"
+          cfg.stt.modelPath
+          "--inference-path"
+          "/v1/audio/transcriptions"
+          "--convert"
+        ];
+        Restart = "on-failure";
+        RestartSec = "30s";
+        User = "local-ai";
+        Group = "local-ai";
+      };
+    };
+  };
 }

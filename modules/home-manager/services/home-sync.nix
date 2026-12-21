@@ -449,6 +449,24 @@ in
             "/antigravity-cli/cli.log"
           ];
         };
+
+        # Hermes Agent memories, skills, and sessions; keep credentials, logs,
+        # caches, and live lock/PID files local to each machine.
+        hermes = {
+          path = ".hermes";
+          gitIgnored = false;
+          ignores = [
+            "/.env"
+            "/cache"
+            "/logs"
+            "/*.lock"
+            "/*.pid"
+            "/SOUL.md"
+            "/USER.md"
+            "/VOICE_GUIDE.md"
+            "/MEMORY.md"
+          ];
+        };
       };
       example = {
         src.path = "src";

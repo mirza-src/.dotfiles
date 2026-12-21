@@ -40,9 +40,12 @@
     cache.enable = true;
     builder.hosts.legion = { };
   };
+  # Tailnet local-deep node (M1 Pro 32GB unified memory, ~15-20W silent).
   services.local-ai = {
     enable = true;
-    imageGen.enable = true;
+    role = "reason";
+    # Switch to engine = "mlx" once mlx_lm.server is installed in your Python env.
+    engine = "llama-cpp";
   };
 
   networking.vpn.hs-fulda = {

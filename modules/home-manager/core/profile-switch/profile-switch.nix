@@ -4,12 +4,9 @@
 # consumers can be pointed at one source for a single command instead.
 #
 #   profile ssh bitwarden                    every new SSH connection
-#   profile claude local                     every new `claude`
-#   profile claude local -- claude -c        just this one, link unchanged
 #
 # Switches are declared where their consumers are configured: users/mirza
-# (ssh, with session = true so GUI apps follow it too), local-ai/client.nix
-# (claude).
+# (ssh, with session = true so GUI apps follow it too).
 {
   config,
   lib,
@@ -164,9 +161,7 @@ in
     programs.fish.interactiveShellInit = lib.mkIf (sessionVars != { }) (
       lib.mkOrder 2000 (exports fishExport)
     );
-    programs.nushell.extraConfig = lib.mkIf (sessionVars != { }) (
-      lib.mkOrder 2000 (exports nuExport)
-    );
+    programs.nushell.extraConfig = lib.mkIf (sessionVars != { }) (lib.mkOrder 2000 (exports nuExport));
     systemd.user.sessionVariables = lib.mkIf pkgs.stdenv.hostPlatform.isLinux sessionVars;
     launchd.agents = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin (
       lib.mapAttrs' (

@@ -109,11 +109,30 @@ rec {
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
-    # ComfyUI-GGUF: loads GGUF image/video models in ComfyUI (macOS can't
-    # run the fp8 ones; modules/common/services/local-ai.nix).
-    comfyui-gguf = {
-      url = "github:city96/ComfyUI-GGUF";
-      flake = false;
+    # openhid: phone-to-PC HID remote with Wayland virtual-input receiver.
+    openhid = {
+      url = "github:mirza-src/openhid";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
+    # cue: voice + screenshot feedback capture daemon (hosts/nixos/legion).
+    cue = {
+      url = "github:mirza-src/cue";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
+    # hearth: zero-cloud E2EE local-network video call and camera mirror server.
+    hearth = {
+      url = "github:mirza-src/hearth";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
+    # Hermes Agent: autonomous personal agent with persistent memory & skills.
+    # Its locked nixpkgs currently also ships patchelf 0.15.2 while
+    # nix/pm-packages.nix unconditionally patches patchelf 0.19.2; see the
+    # workaround in modules/home-manager/ai/agents.nix.
+    hermes-agent = {
+      url = "github:NousResearch/hermes-agent";
     };
 
     # HACK: To allow pure evaluation

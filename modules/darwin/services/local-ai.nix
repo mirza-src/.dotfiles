@@ -1,13 +1,7 @@
-# macOS half of services.local-ai (catalog, llama-swap config and routes in
-# ../common/local-ai.nix): llama-swap with llama.cpp on Metal and ComfyUI on
-# MPS, the router and Open WebUI, as launchd agents of the logged-in user
-# (Metal needs the user's GUI session), on localhost behind the reverse
-# proxy.
-#
-# Models: ~/Library/Caches/llama-swap/models, downloaded by the llama-models
-# agent at login and after a rebuild that changed the catalog.
-# ComfyUI's models and custom nodes: ~/.local/share/comfyui.
-# Logs: /tmp/{llama-swap,llama-models,litellm,open-webui}.log.
+# macOS half of services.local-ai (../common/services/local-ai.nix):
+# runs llama-server (Metal) or mlx_lm.server (Apple MLX) and optional LiteLLM
+# as launchd user agents on 127.0.0.1 behind Tailnet-only Caddy reverse proxies.
+# Logs: /tmp/{llama-models,local-ai-server,litellm}.log.
 {
   config,
   lib,
@@ -18,7 +12,54 @@ let
   inherit (lib) mkIf mkOption types;
   cfg = config.services.local-ai;
   home = "/Users/${config.system.primaryUser}";
-  yaml = pkgs.formats.yaml { };
+  modelPath = "${cfg.modelDir}/${cfg.model.repo}/${cfg.model.file}";
+
+  llamaServerArgs = [
+    "${cfg.llamaCpp}/bin/llama-server"
+    "--host"
+    "127.0.0.1"
+    "--port"
+    (toString cfg.backendPort)
+    "--model"
+    modelPath
+    "--alias"
+    cfg.model.alias
+    "--ctx-size"
+    (toString cfg.model.contextSize)
+    "--flash-attn"
+    "on"
+    "--cache-type-k"
+    "q8_0"
+    "--cache-type-v"
+    "q8_0"
+    "--parallel"
+    (toString cfg.model.parallel)
+    "--cont-batching"
+    "--jinja"
+    "--no-webui"
+  ]
+  ++ cfg.model.extraArgs;
+
+  mlxCommand =
+    if pkgs.python3Packages ? mlx-lm then
+      [ "${pkgs.python3.withPackages (p: [ p.mlx-lm ])}/bin/mlx_lm.server" ]
+    else
+      [
+        "/usr/bin/env"
+        "PATH=${home}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+        "mlx_lm.server"
+      ];
+
+  mlxServerArgs = mlxCommand ++ [
+    "--model"
+    cfg.model.mlxModel
+    "--host"
+    "127.0.0.1"
+    "--port"
+    (toString cfg.backendPort)
+    "--max-tokens"
+    "8192"
+  ];
 in
 {
   options.services.local-ai.gpuMemoryMB = mkOption {
@@ -30,90 +71,69 @@ in
   };
 
   config = mkIf cfg.enable {
+    assertions = [
+      {
+        assertion = cfg.engine != "mlx" || cfg.model.mlxModel != null;
+        message = "services.local-ai.model.mlxModel must be set when engine = \"mlx\".";
+      }
+    ];
+
     services.local-ai = {
-      modelDir = lib.mkDefault "${home}/Library/Caches/llama-swap/models";
-      # No spaces: it ends up in a database URL.
-      comfyui.dataDir = lib.mkDefault "${home}/.local/share/comfyui";
+      modelDir = lib.mkDefault "${home}/Library/Caches/local-ai/models";
+      hub.environmentFile = lib.mkDefault "${home}/Library/Application Support/litellm/secrets.env";
     };
 
-    # Downloads only what's missing or updated; a failure (offline) is
-    # retried every 10 minutes.
-    launchd.user.agents.llama-models.serviceConfig = {
-      ProgramArguments = [ "${cfg.pullCommand}" ];
-      RunAtLoad = true;
-      KeepAlive.SuccessfulExit = false;
-      ThrottleInterval = 600;
-      ProcessType = "Background";
-      LowPriorityIO = true;
-      StandardOutPath = "/tmp/llama-models.log";
-      StandardErrorPath = "/tmp/llama-models.log";
-    };
-
-    # The /llm router (see ../common/local-ai.nix), like NixOS'
-    # services.litellm: its web UI and tokenizer cache in a writable place.
-    launchd.user.agents.litellm.serviceConfig = {
-      ProgramArguments = [
-        "/bin/sh"
-        "-c"
-        ''
-          mkdir -p "$LITELLM_UI_PATH" "$CUSTOM_TIKTOKEN_CACHE_DIR"
-          exec ${lib.getExe pkgs.litellm} --host 127.0.0.1 --port ${toString cfg.router.port} \
-            --config ${yaml.generate "litellm.yaml" cfg.router.settings}
-        ''
-      ];
-      EnvironmentVariables = {
-        LITELLM_NON_ROOT = "true";
-        LITELLM_UI_PATH = "${home}/Library/Application Support/litellm/ui";
-        CUSTOM_TIKTOKEN_CACHE_DIR = "${home}/Library/Caches/litellm/tiktoken";
+    launchd.user.agents.llama-models = mkIf (cfg.engine == "llama-cpp") {
+      serviceConfig = {
+        ProgramArguments = [ "${cfg.pullCommand}" ];
+        RunAtLoad = true;
+        KeepAlive.SuccessfulExit = false;
+        ThrottleInterval = 600;
+        ProcessType = "Background";
+        LowPriorityIO = true;
+        StandardOutPath = "/tmp/llama-models.log";
+        StandardErrorPath = "/tmp/llama-models.log";
       };
+    };
+
+    launchd.user.agents.local-ai-server.serviceConfig = {
+      ProgramArguments = if cfg.engine == "mlx" then mlxServerArgs else llamaServerArgs;
       RunAtLoad = true;
       KeepAlive = true;
-      StandardOutPath = "/tmp/litellm.log";
-      StandardErrorPath = "/tmp/litellm.log";
+      ThrottleInterval = 30;
+      StandardOutPath = "/tmp/local-ai-server.log";
+      StandardErrorPath = "/tmp/local-ai-server.log";
     };
 
-    # Open WebUI, like NixOS' services.open-webui: its data in Application
-    # Support (its own chats, separate from zephyrus').
-    launchd.user.agents.open-webui = mkIf cfg.webui.enable {
+    launchd.user.agents.litellm = mkIf cfg.hub.enable {
       serviceConfig = {
         ProgramArguments = [
           "/bin/sh"
           "-c"
           ''
-            mkdir -p "$DATA_DIR" "$STATIC_DIR"
-            exec ${lib.getExe pkgs.open-webui} serve --host 127.0.0.1 --port ${toString cfg.webui.port}
+            mkdir -p "$LITELLM_UI_PATH" "$CUSTOM_TIKTOKEN_CACHE_DIR"
+            ${lib.optionalString (cfg.hub.environmentFile != null) ''
+              if [ -f ${lib.escapeShellArg cfg.hub.environmentFile} ]; then
+                set -a
+                . ${lib.escapeShellArg cfg.hub.environmentFile}
+                set +a
+              fi
+            ''}
+            exec ${lib.getExe pkgs.litellm} --host 127.0.0.1 --port ${toString cfg.hub.backendPort} \
+              --config ${toString cfg.hub.configFile}
           ''
         ];
-        EnvironmentVariables =
-          let
-            dir = "${home}/Library/Application Support/open-webui";
-          in
-          cfg.webui.environment
-          // {
-            DATA_DIR = "${dir}/data";
-            STATIC_DIR = "${dir}/static";
-            HF_HOME = "${dir}/hf_home";
-            SENTENCE_TRANSFORMERS_HOME = "${dir}/transformers_home";
-          };
+        EnvironmentVariables = {
+          PYTHONPATH = builtins.dirOf (toString cfg.hub.autoRouterFile);
+          LITELLM_NON_ROOT = "true";
+          LITELLM_UI_PATH = "${home}/Library/Application Support/litellm/ui";
+          CUSTOM_TIKTOKEN_CACHE_DIR = "${home}/Library/Caches/litellm/tiktoken";
+        };
         RunAtLoad = true;
         KeepAlive = true;
-        StandardOutPath = "/tmp/open-webui.log";
-        StandardErrorPath = "/tmp/open-webui.log";
+        StandardOutPath = "/tmp/litellm.log";
+        StandardErrorPath = "/tmp/litellm.log";
       };
-    };
-
-    launchd.user.agents.llama-swap.serviceConfig = {
-      ProgramArguments = [
-        (lib.getExe pkgs.llama-swap)
-        "--listen=127.0.0.1:${toString cfg.port}" # reached through the reverse proxy
-        "--config=${yaml.generate "llama-swap.yaml" cfg.settings}"
-      ];
-      # Operations MPS lacks run on the CPU instead of failing.
-      EnvironmentVariables.PYTORCH_ENABLE_MPS_FALLBACK = "1";
-      RunAtLoad = true;
-      KeepAlive = true;
-      StandardOutPath = "/tmp/llama-swap.log";
-      StandardErrorPath = "/tmp/llama-swap.log";
     };
 
     launchd.daemons.iogpu-wired-limit = mkIf (cfg.gpuMemoryMB != null) {

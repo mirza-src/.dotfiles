@@ -146,11 +146,16 @@
       ];
     };
   };
-  # The strongest machine goes first: /llm routes here while it's up.
+  # Tailnet AI hub: local-balanced (RTX 4080 + 64GB RAM MoE offload) + LiteLLM (:4000) + Whisper STT (/whisper).
   services.local-ai = {
     enable = true;
-    imageGen.enable = true;
+    role = "coder";
+    hub.enable = true;
+    stt.enable = true;
   };
+
+  # Always-on Hermes Agent gateway + Webapp + OpenAI API server behind Caddy.
+  services.hermes-hub.enable = true;
 
   # Remote desktops for others on the GPU (modules/nixos/desktop/remote-desktop).
   services.remote-desktop = {

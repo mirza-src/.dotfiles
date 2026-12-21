@@ -21,7 +21,8 @@
   programs.shell.enable = true; # zsh, tmux, neovim, direnv, fzf, starship, GOPATH
   programs.deploy.enable = true; # deploy wrapper, cachix, cachix-sync
   programs.bitwarden.enable = true; # Bitwarden desktop + CLI, SSH agent switch
-  programs.local-ai.enable = true; # claude, opencode, antigravity, chronicle, agentsync
+  programs.local-ai.enable = true; # opencode, claude (work), antigravity, chronicle, agentsync
+  programs.ai-agents.enable = true; # hermes-agent CLI, shared persona links
   programs.kubernetes.enable = true;
   programs.vpn.enable = true;
   programs.toolsets.enable = true; # `tools use <toolset>...`
