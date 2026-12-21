@@ -49,7 +49,7 @@ monado.overrideAttrs (
   finalAttrs: old: {
     pname = "psvr2-monado" + lib.optionalString handTracking "-hands";
     # v0.3 was released 2026-11-29; this is main a week later.
-    version = "0.4";
+    version = "0.5";
 
     src = fetchFromGitHub {
       owner = "mkooner";
