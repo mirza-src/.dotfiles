@@ -60,18 +60,107 @@
         name = "tcl-tv";
         connector = "HDMI-A-1";
       };
-      audioSink = "alsa_output.pci-0000_01_00.1.hdmi-stereo";
-      bluetoothHid = {
+      audioSink = "alsa_output.pci-0000_01_00.1.playback.3.0";
+      audioSplit = {
         enable = true;
-        devices = [
-          {
+        pcSink = "alsa_output.pci-0000_01_00.1.playback.7.0";
+      };
+      inputDevices = {
+        enable = true;
+        devices = {
+          oneplus-15r = {
             name = "OnePlus 15R";
             uniq = "78:ed:bc:5e:82:98";
-          }
-        ];
+          };
+          # Paired controllers (active only in isolated mode; manageable via `tv-input`).
+          dualsense-1 = {
+            name = "DualSense Wireless Controller";
+            uniq = "0c:27:56:91:49:70";
+          };
+          dualsense-2 = {
+            name = "DualSense Wireless Controller";
+            uniq = "d4:2f:4b:0b:22:7a";
+          };
+          xbox-1 = {
+            name = "Xbox Wireless Controller";
+            uniq = "98:b6:ea:8d:ac:10";
+          };
+          xbox-2 = {
+            name = "Xbox Wireless Controller";
+            uniq = "98:b6:ea:bc:58:b2";
+          };
+        };
       };
     };
   };
+
+  # Expose both HDMI/DP sinks on the RTX 4080 simultaneously so the PC
+  # (LG ULTRAFINE, device 7) and isolated TV (Beyond TV, device 3) have
+  # independent PipeWire sinks. Disable ACP on this card so WirePlumber's
+  # stored `default-profile` cannot revert it to a single-output HDMI profile.
+  services.pipewire.wireplumber.extraConfig."51-nvidia-dual-hdmi" = {
+    "monitor.alsa.rules" = [
+      {
+        matches = [ { "device.name" = "alsa_card.pci-0000_01_00.1"; } ];
+        actions.update-props."api.alsa.use-acp" = false;
+      }
+      {
+        matches = [ { "node.name" = "alsa_output.pci-0000_01_00.1.playback.3.0"; } ];
+        actions.update-props = {
+          "node.description" = "Beyond TV";
+          "node.nick" = "Beyond TV";
+          "audio.channels" = 2;
+          "audio.position" = [
+            "FL"
+            "FR"
+          ];
+          "priority.session" = 1000;
+        };
+      }
+      {
+        matches = [ { "node.name" = "alsa_output.pci-0000_01_00.1.playback.7.0"; } ];
+        actions.update-props = {
+          "node.description" = "LG ULTRAFINE";
+          "node.nick" = "LG ULTRAFINE";
+          "audio.channels" = 2;
+          "audio.position" = [
+            "FL"
+            "FR"
+          ];
+          "priority.session" = 1100;
+        };
+      }
+      {
+        matches = [
+          { "node.name" = "alsa_output.pci-0000_01_00.1.playback.8.0"; }
+          { "node.name" = "alsa_output.pci-0000_01_00.1.playback.9.0"; }
+        ];
+        actions.update-props."node.disabled" = true;
+      }
+    ];
+  };
+  # Disabling ACP prevents WirePlumber from unmuting the NVIDIA HDA IEC958
+  # switches on boot/resume, leaving HDMI/DP outputs silent until unmuted.
+  systemd.services.nvidia-hdmi-unmute = {
+    description = "Unmute NVIDIA HDA IEC958 outputs (ACP disabled)";
+    after = [
+      "sound.target"
+      "post-resume.target"
+    ];
+    wantedBy = [
+      "multi-user.target"
+      "post-resume.target"
+    ];
+    serviceConfig.Type = "oneshot";
+    script = ''
+      for i in 0 1 2 3; do
+        ${pkgs.alsa-utils}/bin/amixer -q -c NVidia sset "IEC958,$i" unmute || true
+      done
+    '';
+  };
+  services.udev.extraRules = ''
+    ACTION=="add|change", SUBSYSTEM=="sound", KERNEL=="controlC*", KERNELS=="0000:01:00.1", TAG+="systemd", ENV{SYSTEMD_WANTS}+="nvidia-hdmi-unmute.service"
+  '';
   virtualisation.workstation.enable = true;
   programs.met3d = {
     enable = true;

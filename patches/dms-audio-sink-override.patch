@@ -1,0 +1,36 @@
+--- a/Services/PipewireAudioBackend.qml
++++ b/Services/PipewireAudioBackend.qml
+@@ -1,4 +1,5 @@
+ import QtQuick
++import Quickshell
+ import Quickshell.Services.Pipewire
+ import qs.Common
+ 
+@@ -8,11 +9,26 @@ Item {
+ 
+     readonly property bool ready: Pipewire.ready
+     readonly property var nodes: Pipewire.nodes.values
+-    readonly property var defaultSink: Pipewire.defaultAudioSink
++    property string pinnedSinkName: Quickshell.env("DMS_AUDIO_SINK") || ""
++    readonly property var pinnedSink: {
++        if (!pinnedSinkName)
++            return null;
++        for (const node of nodes) {
++            if (node && node.isSink && !node.isStream && node.name === pinnedSinkName)
++                return node;
++        }
++        return null;
++    }
++    readonly property var defaultSink: pinnedSink || Pipewire.defaultAudioSink
+     readonly property var defaultSource: Pipewire.defaultAudioSource
+ 
+     signal nodesUpdated
+ 
+     function setDefaultSink(node) {
++        if (pinnedSinkName) {
++            if (node && node.name)
++                pinnedSinkName = node.name;
++            return;
++        }
+         Pipewire.preferredDefaultAudioSink = node;
+     }

@@ -45,6 +45,9 @@ let
       # Store dockPins in settings.json instead of session.json so pinned dock
       # apps can be tracked in dotfiles alongside dockConfigs.
       patch -d $out/share/quickshell/dms -p1 < ${../../../patches/dms-dock-pins-in-settings.patch}
+      # Allow pinning a DMS instance to a specific PipeWire sink via DMS_AUDIO_SINK
+      # without changing the global default sink.
+      patch -d $out/share/quickshell/dms -p1 < ${../../../patches/dms-audio-sink-override.patch}
     '';
     # AudioService.qml shells out to `pactl` for card profile switching, sink
     # port listing, and mono audio, so keep pulseaudio in DMS's own closure.

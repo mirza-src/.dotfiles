@@ -329,7 +329,7 @@ index 1852f86..f2b3e5f 100644
  			continue;
  		bool shows = get_monitor_active_tagset(m) & mask;
  		if (monitor_has_clients_on(m, mask)) {
-@@ -163,23 +163,258 @@ uint32_t global_tag_fallback(const Monitor *m, uint32_t exclude) {
+@@ -163,23 +163,286 @@ uint32_t global_tag_fallback(const Monitor *m, uint32_t exclude) {
  	return 0;
  }
  
@@ -423,6 +423,34 @@ index 1852f86..f2b3e5f 100644
 +					client_view_on_monitor(&(Arg){.ui = target}, false, m,
 +										   false);
 +				}
++			}
++		}
++
++		/* If the active tag holds a monitor-pinned client (e.g. nested
++		 * wlroots TV session), switch to a free desktop tag so normal mode
++		 * immediately uncovers the PC desktop/bar while keeping the nested
++		 * session alive in the background. */
++		uint32_t pinned_tags = 0;
++		Client *pc;
++		wl_list_for_each(pc, &server.clients, link) {
++			if (pc->mon == m && !pc->iskilling && !pc->is_in_scratchpad &&
++				client_is_pinned_to_monitor(pc, m, NULL)) {
++				pinned_tags |= pc->tags & TAGMASK;
++			}
++		}
++		if (pinned_tags && (get_monitor_active_tagset(m) & pinned_tags)) {
++			uint32_t target = 0;
++			for (int32_t j = 0; j < config.tag_num; j++) {
++				uint32_t bit = 1U << j;
++				if (pinned_tags & bit)
++					continue;
++				if (config.global_tags && global_tag_owner(bit, m))
++					continue;
++				target = bit;
++				break;
++			}
++			if (target) {
++				client_view_on_monitor(&(Arg){.ui = target}, false, m, false);
 +			}
 +		}
 +		printstatus(IPC_WATCH_ARRANGGE);
@@ -595,7 +623,7 @@ index 1852f86..f2b3e5f 100644
  	return server.selected_monitor;
  }
  
-@@ -187,15 +422,19 @@ Monitor *monitor_from_cycle(int32_t dir) {
+@@ -187,15 +450,19 @@ Monitor *monitor_from_cycle(int32_t dir) {
  	if (!server.selected_monitor)
  		return NULL;
  
