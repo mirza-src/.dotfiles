@@ -213,6 +213,7 @@ in
             host = lib.mkDefault "legion";
           };
           settings = {
+            notesRepo = lib.mkDefault "${config.home.homeDirectory}/.local/share/chronicle/notes";
             maxOpenDrafts = lib.mkDefault 0;
             agent = {
               kind = lib.mkDefault "agy";

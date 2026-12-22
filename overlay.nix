@@ -18,7 +18,7 @@ let
     };
 in
 # Local packages replace nixpkgs' of the same name; local package sets (e.g.
-# giantswarm, dms-plugins) are merged into nixpkgs' set of that name, if any.
+# giantswarm) are merged into nixpkgs' set of that name, if any.
 # Names come from the directory listing, not from localPackages: an overlay's
 # attribute names must not depend on evaluating packages built from `final`
 # (infinite recursion), and this also leaves out the scope's own functions
