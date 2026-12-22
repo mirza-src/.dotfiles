@@ -1,0 +1,532 @@
+diff --git a/include/mango/config/parse.h b/include/mango/config/parse.h
+index 79910b5..ca535f9 100644
+--- a/include/mango/config/parse.h
++++ b/include/mango/config/parse.h
+@@ -238,6 +238,7 @@ typedef struct {
+ 	char *icc;					 // ICC profile path
+ 	int32_t disable;			 // prefer disable
+ 	int32_t primary;			 // X11 (RandR) primary output for XWayland
++	int32_t isolated;			 // isolate monitor from desktop focus/pointer/tags
+ } ConfigMonitorRule;
+ 
+ typedef struct {
+diff --git a/include/mango/manage/monitor.h b/include/mango/manage/monitor.h
+index 2d1ffb7..ad7d8ce 100644
+--- a/include/mango/manage/monitor.h
++++ b/include/mango/manage/monitor.h
+@@ -96,6 +96,7 @@ struct Monitor {
+ 	bool vrr_enable_failed;
+ 	bool hdr_enable;
+ 	bool prefer_disable;
++	bool isolated;
+ 	bool is_hdr_enabling;
+ 	// Mastering display metadata, in cd/m². 0 = unset, see output_enable_hdr().
+ 	float hdr_min_lum;
+@@ -133,6 +134,9 @@ uint32_t get_monitor_active_tagset(const Monitor *m);
+ Monitor *global_tag_owner(uint32_t mask, const Monitor *skip);
+ uint32_t global_tag_free(const Monitor *skip);
+ uint32_t global_tag_fallback(const Monitor *m, uint32_t exclude);
++bool monitor_has_non_isolated(void);
++bool monitor_clamp_to_non_isolated(double x, double y, double *out_x,
++								   double *out_y);
+ Monitor *monitor_from_direction(enum wlr_direction dir);
+ Monitor *monitor_from_cycle(int32_t dir);
+ bool is_scroller_layout(Monitor *m);
+diff --git a/src/config/option_defs.c b/src/config/option_defs.c
+index 3112158..3ad4f49 100644
+--- a/src/config/option_defs.c
++++ b/src/config/option_defs.c
+@@ -1283,6 +1283,7 @@ bool parse_option(Config *config, char *key, char *value, int line_number) {
+ 		rule->custom = 0;
+ 		rule->disable = 0;
+ 		rule->primary = 0;
++		rule->isolated = 0;
+ 
+ 		bool parse_error = false;
+ 		char *token = strtok(value, ",");
+@@ -1340,6 +1341,8 @@ bool parse_option(Config *config, char *key, char *value, int line_number) {
+ 					rule->disable = CLAMP_INT(atoi(val), 0, 1);
+ 				} else if (strcmp(key, "primary") == 0) {
+ 					rule->primary = CLAMP_INT(atoi(val), 0, 1);
++				} else if (strcmp(key, "isolated") == 0) {
++					rule->isolated = CLAMP_INT(atoi(val), 0, 1);
+ 				} else if (strcmp(key, "custom") == 0) {
+ 					rule->custom = CLAMP_INT(atoi(val), 0, 1);
+ 				} else {
+diff --git a/src/config/reapply.c b/src/config/reapply.c
+index 68ef866..f6e70e9 100644
+--- a/src/config/reapply.c
++++ b/src/config/reapply.c
+@@ -254,9 +254,11 @@ void reapply_monitor_rules(void) {
+ 
+ 		if (mr)
+ 			apply_rule_to_state(m, mr, &m->pending);
+-		else
++		else {
+ 			/* No rule matches: same default as a new output, enabled. */
++			m->isolated = false;
+ 			wlr_output_state_set_enabled(&m->pending, true);
++		}
+ 
+ 		/* Enable the output first so it can safely enter the layout:
+ 		 * adding a still-disabled output re-enters
+diff --git a/src/dispatch/bind.c b/src/dispatch/bind.c
+index 3b68fa4..22fadbe 100644
+--- a/src/dispatch/bind.c
++++ b/src/dispatch/bind.c
+@@ -566,8 +566,10 @@ int32_t focus_monitor(const Arg *arg) {
+ 	} else if (arg->i != UNDIR) {
+ 		tm = monitor_from_direction(arg->i);
+ 	} else if (arg->v) {
++		bool has_non_isolated = monitor_has_non_isolated();
+ 		wl_list_for_each(m, &server.monitors, link) {
+-			if (!m->wlr_output->enabled) {
++			if (!m->wlr_output->enabled ||
++				(has_non_isolated && m->isolated)) {
+ 				continue;
+ 			}
+ 			if (match_monitor_spec(arg->v, m)) {
+@@ -579,7 +581,8 @@ int32_t focus_monitor(const Arg *arg) {
+ 		return 0;
+ 	}
+ 
+-	if (!tm || !tm->wlr_output->enabled || tm == server.selected_monitor)
++	if (!tm || !tm->wlr_output->enabled || tm == server.selected_monitor ||
++		(tm->isolated && monitor_has_non_isolated()))
+ 		return 0;
+ 
+ 	focus_monitor_to(tm, arg->tc);
+@@ -1611,8 +1614,10 @@ int32_t tag_monitor(const Arg *arg) {
+ 	} else if (arg->i != UNDIR) {
+ 		m = monitor_from_direction(arg->i);
+ 	} else if (arg->v) {
++		bool has_non_isolated = monitor_has_non_isolated();
+ 		wl_list_for_each(cm, &server.monitors, link) {
+-			if (!cm->wlr_output->enabled) {
++			if (!cm->wlr_output->enabled ||
++				(has_non_isolated && cm->isolated)) {
+ 				continue;
+ 			}
+ 			if (match_monitor_spec(arg->v, cm)) {
+@@ -1624,7 +1629,8 @@ int32_t tag_monitor(const Arg *arg) {
+ 		return 0;
+ 	}
+ 
+-	if (!m || !m->wlr_output->enabled)
++	if (!m || !m->wlr_output->enabled ||
++		(m->isolated && monitor_has_non_isolated()))
+ 		return 0;
+ 
+ 	uint32_t newtags = arg->ui ? arg->ui : arg->i2 ? c->tags : 0;
+@@ -1642,8 +1648,9 @@ static Monitor *resolve_monitor_arg(const Arg *arg) {
+ 	if (!arg->v)
+ 		return NULL;
+ 
++	bool has_non_isolated = monitor_has_non_isolated();
+ 	wl_list_for_each(cm, &server.monitors, link) {
+-		if (!cm->wlr_output->enabled)
++		if (!cm->wlr_output->enabled || (has_non_isolated && cm->isolated))
+ 			continue;
+ 		if (match_monitor_spec(arg->v, cm))
+ 			return cm;
+@@ -1663,6 +1670,7 @@ int32_t move_tag_monitor(const Arg *arg) {
+ 
+ 	Monitor *dst = resolve_monitor_arg(arg);
+ 	if (!dst || !dst->wlr_output->enabled || !dst->pertag || dst == src ||
++		(dst->isolated && monitor_has_non_isolated()) ||
+ 		dst->isoverview || workspace_overview_is_active_on(dst))
+ 		return 0;
+ 
+diff --git a/src/input/pointer.c b/src/input/pointer.c
+index 3ea991a..d7c2c6e 100644
+--- a/src/input/pointer.c
++++ b/src/input/pointer.c
+@@ -913,6 +913,13 @@ void handle_cursor_motion_absolute(struct wl_listener *listener, void *data) {
+ 
+ 	wlr_cursor_absolute_to_layout_coords(server.cursor, &event->pointer->base,
+ 										 event->x, event->y, &lx, &ly);
++	double clamped_x, clamped_y;
++	if (monitor_clamp_to_non_isolated(lx, ly, &clamped_x, &clamped_y)) {
++		lx = clamped_x;
++		ly = clamped_y;
++		if (!event->time_msec)
++			wlr_cursor_warp(server.cursor, NULL, lx, ly);
++	}
+ 	dx = lx - server.cursor->x;
+ 	dy = ly - server.cursor->y;
+ 	pointer_process_motion(event->time_msec, &event->pointer->base, dx, dy, dx,
+@@ -1202,7 +1209,7 @@ void pointer_end_grab_client(bool follow_pointer) {
+ 					 ? monitor_at_point(server.cursor->x, server.cursor->y)
+ 					 : monitor_at_point(gc->geom.x + gc->geom.width / 2,
+ 										gc->geom.y + gc->geom.height / 2);
+-	if (!target_mon)
++	if (!target_mon || (target_mon->isolated && monitor_has_non_isolated()))
+ 		target_mon = gc->mon;
+ 	set_selected_monitor(target_mon);
+ 	client_update_oldmonname_record(gc, server.selected_monitor);
+@@ -1247,6 +1254,10 @@ void pointer_process_motion(uint32_t time, struct wlr_input_device *device,
+ 				server.relative_pointer_manager, server.seat,
+ 				(uint64_t)time * 1000, dx, dy, dx_unaccel, dy_unaccel);
+ 			wlr_cursor_move(server.cursor, device, dx, dy);
++			double clamped_x, clamped_y;
++			if (monitor_clamp_to_non_isolated(server.cursor->x, server.cursor->y,
++											  &clamped_x, &clamped_y))
++				wlr_cursor_warp(server.cursor, NULL, clamped_x, clamped_y);
+ 			pointer_cursor_activity();
+ 			wlr_idle_notifier_v1_notify_activity(server.idle_notifier,
+ 												 server.seat);
+@@ -1347,6 +1358,10 @@ void pointer_process_motion(uint32_t time, struct wlr_input_device *device,
+ 		}
+ 
+ 		wlr_cursor_move(server.cursor, device, dx, dy);
++		double clamped_x, clamped_y;
++		if (monitor_clamp_to_non_isolated(server.cursor->x, server.cursor->y,
++										  &clamped_x, &clamped_y))
++			wlr_cursor_warp(server.cursor, NULL, clamped_x, clamped_y);
+ 		pointer_cursor_activity();
+ 		wlr_idle_notifier_v1_notify_activity(server.idle_notifier, server.seat);
+ 
+diff --git a/src/main.c b/src/main.c
+index 66f1361..b6fad1e 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -433,10 +433,25 @@ void run(char *startup_cmd, int readiness_fd) {
+ 	/* At this point the outputs are initialized, choose initial
+ 	 * selected_monitor based on cursor position, and set default cursor image
+ 	 */
+-	set_selected_monitor(monitor_at_point(server.cursor->x, server.cursor->y));
+-
+ 	wlr_cursor_warp_closest(server.cursor, NULL, server.cursor->x,
+ 							server.cursor->y);
++	double init_cx, init_cy;
++	if (monitor_clamp_to_non_isolated(server.cursor->x, server.cursor->y,
++									  &init_cx, &init_cy)) {
++		wlr_cursor_warp(server.cursor, NULL, init_cx, init_cy);
++	}
++	Monitor *init_mon = monitor_at_point(server.cursor->x, server.cursor->y);
++	if ((!init_mon || init_mon->isolated) && monitor_has_non_isolated()) {
++		Monitor *m;
++		wl_list_for_each(m, &server.monitors, link) {
++			if (m->wlr_output->enabled && !m->isolated) {
++				init_mon = m;
++				break;
++			}
++		}
++	}
++	set_selected_monitor(init_mon);
++
+ 	wlr_cursor_set_xcursor(server.cursor, server.cursor_manager, "left_ptr");
+ 	pointer_cursor_activity();
+ 
+diff --git a/src/manage/client.c b/src/manage/client.c
+index fd2ef61..f1ff640 100644
+--- a/src/manage/client.c
++++ b/src/manage/client.c
+@@ -1849,6 +1849,7 @@ void client_set_rules(Client *c, Monitor **rule_mon, uint32_t *rule_tags) {
+ 	bool should_init_get_focus =
+ 		!c->isopensilent &&
+ 		!(client_is_x11_popup(c) && client_should_ignore_focus(c)) && mon &&
++		!(mon->isolated && monitor_has_non_isolated()) &&
+ 		(!c->istagsilent || !newtags ||
+ 		 (newtags & mon->tagset[mon->seltags])) &&
+ 		!stay_focused_blocked;
+@@ -1869,8 +1870,10 @@ void client_set_rules(Client *c, Monitor **rule_mon, uint32_t *rule_tags) {
+ 		!(c->mon == server.selected_monitor &&
+ 		  c->tags & c->mon->tagset[c->mon->seltags]) &&
+ 		!c->isopensilent && !c->istagsilent && !stay_focused_blocked) {
++		bool changefocus = !(c->mon->isolated && monitor_has_non_isolated());
+ 		c->animation.tag_from_rule = true;
+-		client_view_on_monitor(&(Arg){.ui = c->tags}, true, c->mon, true);
++		client_view_on_monitor(&(Arg){.ui = c->tags}, true, c->mon,
++							   changefocus);
+ 	}
+ 
+ 	client_set_fullscreen(c, fullscreen_state_backup, true);
+@@ -3056,6 +3059,9 @@ void client_focus(Client *c, int32_t lift) {
+ 	if (c && c->no_focus)
+ 		return;
+ 
++	if (c && c->mon && c->mon->isolated && monitor_has_non_isolated())
++		return;
++
+ 	/* Raise client in stacking order if requested */
+ 	if (c && lift) {
+ 		client_raise_group(c);
+@@ -4201,7 +4207,8 @@ static void client_reassign_monitor(Client *c, Monitor *m) {
+ }
+ 
+ bool client_jump_to_monitor(Client *c, Monitor *m, int32_t dir) {
+-	if (!c || !c->mon || !m || c->mon == m)
++	if (!c || !c->mon || !m || c->mon == m ||
++		(m->isolated && monitor_has_non_isolated()))
+ 		return false;
+ 	if (!config.exchange_cross_monitor ||
+ 		monitor_move_direction(c->mon, m) != dir)
+diff --git a/src/manage/monitor.c b/src/manage/monitor.c
+index 1852f86..c0f950c 100644
+--- a/src/manage/monitor.c
++++ b/src/manage/monitor.c
+@@ -104,7 +104,7 @@ static bool monitor_has_clients_on(const Monitor *m, uint32_t mask) {
+ Monitor *global_tag_owner(uint32_t mask, const Monitor *skip) {
+ 	Monitor *m, *with_clients = NULL, *showing = NULL;
+ 	wl_list_for_each(m, &server.monitors, link) {
+-		if (m == skip || !m->wlr_output->enabled || !m->pertag)
++		if (m == skip || !m->wlr_output->enabled || !m->pertag || m->isolated)
+ 			continue;
+ 		bool shows = get_monitor_active_tagset(m) & mask;
+ 		if (monitor_has_clients_on(m, mask)) {
+@@ -163,23 +163,102 @@ uint32_t global_tag_fallback(const Monitor *m, uint32_t exclude) {
+ 	return 0;
+ }
+ 
++bool monitor_has_non_isolated(void) {
++	Monitor *m;
++	wl_list_for_each(m, &server.monitors, link) {
++		if (m->wlr_output && m->wlr_output->enabled && !m->isolated)
++			return true;
++	}
++	return false;
++}
++
++bool monitor_clamp_to_non_isolated(double x, double y, double *out_x,
++								   double *out_y) {
++	Monitor *cur = monitor_at_point(x, y);
++	if (!cur || !cur->isolated || !monitor_has_non_isolated())
++		return false;
++
++	bool found = false;
++	double best_dist2 = 0.0;
++	double best_x = x, best_y = y;
++	Monitor *m;
++
++	wl_list_for_each(m, &server.monitors, link) {
++		if (!m->wlr_output || !m->wlr_output->enabled || m->isolated)
++			continue;
++		if (m->m.width <= 0 || m->m.height <= 0)
++			continue;
++		double px = MANGO_MIN(MANGO_MAX(x, (double)m->m.x),
++							  (double)(m->m.x + m->m.width - 1));
++		double py = MANGO_MIN(MANGO_MAX(y, (double)m->m.y),
++							  (double)(m->m.y + m->m.height - 1));
++		double dx = px - x;
++		double dy = py - y;
++		double dist2 = dx * dx + dy * dy;
++		if (!found || dist2 < best_dist2) {
++			found = true;
++			best_dist2 = dist2;
++			best_x = px;
++			best_y = py;
++		}
++	}
++
++	if (!found)
++		return false;
++	if (out_x)
++		*out_x = best_x;
++	if (out_y)
++		*out_y = best_y;
++	return true;
++}
++
+ Monitor *monitor_from_direction(enum wlr_direction dir) {
+ 	struct wlr_output *next;
++	if (!server.selected_monitor)
++		return NULL;
+ 	if (!wlr_output_layout_get(server.output_layout,
+ 							   server.selected_monitor->wlr_output))
+ 		return server.selected_monitor;
+-	if ((next = wlr_output_layout_adjacent_output(
+-			 server.output_layout, 1 << dir,
+-			 server.selected_monitor->wlr_output, server.selected_monitor->m.x,
+-			 server.selected_monitor->m.y)))
+-		return next->data;
++
++	int32_t max_steps = wl_list_length(&server.monitors);
++	Monitor *cur = server.selected_monitor;
++	bool has_non_isolated = monitor_has_non_isolated();
++
++	for (int32_t i = 0; i < max_steps; i++) {
++		next = wlr_output_layout_adjacent_output(
++			server.output_layout, 1 << dir, cur->wlr_output, cur->m.x,
++			cur->m.y);
++		if (!next || !next->data)
++			break;
++		Monitor *cand = next->data;
++		if (cand == server.selected_monitor)
++			break;
++		if (cand->wlr_output->enabled && (!has_non_isolated || !cand->isolated))
++			return cand;
++		cur = cand;
++	}
+ 	if ((next = wlr_output_layout_farthest_output(
+ 			 server.output_layout,
+ 			 dir ^ (WLR_DIRECTION_LEFT | WLR_DIRECTION_RIGHT |
+ 					WLR_DIRECTION_UP | WLR_DIRECTION_DOWN),
+ 			 server.selected_monitor->wlr_output, server.selected_monitor->m.x,
+-			 server.selected_monitor->m.y)))
+-		return next->data;
++			 server.selected_monitor->m.y)) &&
++		next->data) {
++		Monitor *cand = next->data;
++		for (int32_t i = 0; i < max_steps; i++) {
++			if (cand == server.selected_monitor)
++				break;
++			if (cand->wlr_output->enabled &&
++				(!has_non_isolated || !cand->isolated))
++				return cand;
++			next = wlr_output_layout_adjacent_output(
++				server.output_layout, 1 << dir, cand->wlr_output, cand->m.x,
++				cand->m.y);
++			if (!next || !next->data)
++				break;
++			cand = next->data;
++		}
++	}
+ 	return server.selected_monitor;
+ }
+ 
+@@ -187,15 +266,19 @@ Monitor *monitor_from_cycle(int32_t dir) {
+ 	if (!server.selected_monitor)
+ 		return NULL;
+ 
+-	Monitor *m = server.selected_monitor;
++	struct wl_list *node = &server.selected_monitor->link;
+ 	int32_t nmons = wl_list_length(&server.monitors);
++	bool has_non_isolated = monitor_has_non_isolated();
+ 
+ 	for (int32_t i = 0; i < nmons; i++) {
+-		if (dir == MON_NEXT)
+-			m = wl_container_of(m->link.next, m, link);
+-		else
+-			m = wl_container_of(m->link.prev, m, link);
+-		if (m != server.selected_monitor && m->wlr_output->enabled)
++		node = (dir == MON_NEXT) ? node->next : node->prev;
++		if (node == &server.monitors)
++			node = (dir == MON_NEXT) ? node->next : node->prev;
++		if (node == &server.monitors)
++			return NULL;
++		Monitor *m = wl_container_of(node, m, link);
++		if (m != server.selected_monitor && m->wlr_output->enabled &&
++			(!has_non_isolated || !m->isolated))
+ 			return m;
+ 	}
+ 	return NULL;
+@@ -694,6 +777,7 @@ bool apply_rule_to_state(Monitor *m, const ConfigMonitorRule *rule,
+ 	m->vrr_global_enable = rule->vrr >= 0 ? rule->vrr : 0;
+ 	m->hdr_enable = rule->hdr >= 0 ? rule->hdr : 0;
+ 	m->prefer_disable = rule->disable >= 0 ? rule->disable : 0;
++	m->isolated = rule->isolated > 0;
+ 	m->hdr_min_lum = rule->hdr_min_lum;
+ 	m->hdr_max_lum = rule->hdr_max_lum;
+ 	m->hdr_max_avg_lum = rule->hdr_max_avg_lum;
+@@ -774,6 +858,7 @@ void handle_new_output(struct wl_listener *listener, void *data) {
+ 	m->vrr_enable_failed = false;
+ 	m->hdr_enable = false;
+ 	m->prefer_disable = false;
++	m->isolated = false;
+ 	m->is_hdr_enabling = false;
+ 	m->hdr_min_lum = 0.0f;
+ 	m->hdr_max_lum = 0.0f;
+@@ -947,7 +1032,8 @@ void handle_new_output(struct wl_listener *listener, void *data) {
+ 			   sizeof(server.chvt_backup_monitor_name));
+ 	} else {
+ 		// global_tags: start on a tag no other monitor uses.
+-		uint32_t first = config.global_tags ? global_tag_free(m) : 0;
++		uint32_t first =
++			(config.global_tags && !m->isolated) ? global_tag_free(m) : 0;
+ 		if (!first)
+ 			first = 1;
+ 		m->tagset[0] = m->tagset[1] = first;
+@@ -1084,7 +1170,11 @@ void handle_output_destroy(struct wl_listener *listener, void *data) {
+ 	free(m);
+ }
+ 
+-void set_selected_monitor(Monitor *m) { server.selected_monitor = m; }
++void set_selected_monitor(Monitor *m) {
++	if (m && m->isolated && monitor_has_non_isolated())
++		return;
++	server.selected_monitor = m;
++}
+ 
+ void monitor_close(Monitor *m) {
+ 	/* update selected_monitor if needed and
+@@ -1106,9 +1196,12 @@ void monitor_close(Monitor *m) {
+ 	} else if (m == server.selected_monitor) {
+ 		Monitor *next = NULL;
+ 		Monitor *cand = NULL, *tmp = NULL;
+-		/* don't switch to disabled monitors */
++		bool has_non_isolated = monitor_has_non_isolated();
++		/* don't switch to disabled monitors, and skip isolated ones while any
++		 * non-isolated enabled monitor exists */
+ 		wl_list_for_each_safe(cand, tmp, &server.monitors, link) {
+-			if (cand->wlr_output->enabled) {
++			if (cand != m && cand->wlr_output->enabled &&
++				(!has_non_isolated || !cand->isolated)) {
+ 				next = cand;
+ 				break;
+ 			}
+@@ -1249,6 +1342,7 @@ void handle_output_layout_change(struct wl_listener *listener, void *data) {
+ 	wlr_scene_rect_set_size(server.locked_bg, server.scene_geometry.width,
+ 							server.scene_geometry.height);
+ 
++	bool has_non_isolated = monitor_has_non_isolated();
+ 	wl_list_for_each(m, &server.monitors, link) {
+ 		if (!m->wlr_output->enabled)
+ 			continue;
+@@ -1321,10 +1415,20 @@ void handle_output_layout_change(struct wl_listener *listener, void *data) {
+ 		config_head->state.x = m->m.x;
+ 		config_head->state.y = m->m.y;
+ 
+-		if (!server.selected_monitor)
++		if (!server.selected_monitor && (!m->isolated || !has_non_isolated))
+ 			set_selected_monitor(m);
+ 	}
+ 
++	if (server.selected_monitor && server.selected_monitor->isolated &&
++		has_non_isolated) {
++		wl_list_for_each(m, &server.monitors, link) {
++			if (m->wlr_output->enabled && !m->isolated) {
++				set_selected_monitor(m);
++				break;
++			}
++		}
++	}
++
+ 	if (server.selected_monitor &&
+ 		server.selected_monitor->wlr_output->enabled) {
+ 		wl_list_for_each(c, &server.clients, link) {
+@@ -1354,6 +1458,16 @@ void handle_output_layout_change(struct wl_listener *listener, void *data) {
+ 	 * it's at the wrong position after all. */
+ 	wlr_cursor_move(server.cursor, NULL, 0, 0);
+ 
++	Monitor *cursor_mon = monitor_at_point(server.cursor->x, server.cursor->y);
++	if (cursor_mon && cursor_mon->isolated && server.selected_monitor &&
++		!server.selected_monitor->isolated) {
++		wlr_cursor_warp(server.cursor, NULL,
++						server.selected_monitor->m.x +
++							server.selected_monitor->m.width / 2.0,
++						server.selected_monitor->m.y +
++							server.selected_monitor->m.height / 2.0);
++	}
++
+ 	wl_list_for_each(m, &server.monitors, link) {
+ 		if (m->wlr_output->enabled)
+ 			workspace_overview_monitor_changed(m);
+diff --git a/src/manage/xwayland_primary.c b/src/manage/xwayland_primary.c
+index 7ab3f59..4fdda02 100644
+--- a/src/manage/xwayland_primary.c
++++ b/src/manage/xwayland_primary.c
+@@ -258,10 +258,12 @@ static Monitor *xwayland_primary_rule_monitor(void) {
+ 
+ 	/* The list is head-inserted, walk it backwards to start at the monitor
+ 	 * that was connected first. */
++	bool has_non_isolated = monitor_has_non_isolated();
+ 	wl_list_for_each_reverse(m, &server.monitors, link) {
+ 		int32_t i;
+ 
+-		if (!m->wlr_output || !m->wlr_output->enabled) {
++		if (!m->wlr_output || !m->wlr_output->enabled ||
++			(has_non_isolated && m->isolated)) {
+ 			continue;
+ 		}
+ 		if (!first) {

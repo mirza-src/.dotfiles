@@ -1,0 +1,753 @@
+diff --git a/backend/backend.c b/backend/backend.c
+index 3d84aa6..e9290c9 100644
+--- a/backend/backend.c
++++ b/backend/backend.c
+@@ -297,6 +297,13 @@ static bool attempt_backend_by_name(struct wl_event_loop *loop,
+ 		backend = attempt_x11_backend(loop, NULL);
+ 	} else if (strcmp(name, "headless") == 0) {
+ 		backend = attempt_headless_backend(loop);
++	} else if (strcmp(name, "drm-lease") == 0) {
++#if WLR_HAS_DRM_BACKEND
++		backend = wlr_drm_lease_client_backend_create(loop);
++#else
++		wlr_log(WLR_ERROR, "Cannot create DRM lease backend: disabled at compile-time");
++		return false;
++#endif
+ 	} else if (strcmp(name, "drm") == 0 || strcmp(name, "libinput") == 0) {
+ 		// DRM and libinput need a session
+ 		if (*session_ptr == NULL) {
+diff --git a/backend/drm/backend.c b/backend/drm/backend.c
+index 5a545b1..3b395d9 100644
+--- a/backend/drm/backend.c
++++ b/backend/drm/backend.c
+@@ -3,6 +3,7 @@
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
++#include <unistd.h>
+ #include <wayland-server-core.h>
+ #include <wlr/backend/interface.h>
+ #include <wlr/backend/session.h>
+@@ -65,7 +66,11 @@ static void backend_destroy(struct wlr_backend *backend) {
+ 	}
+ 
+ 	free(drm->name);
+-	wlr_session_close_file(drm->session, drm->dev);
++	if (drm->session != NULL && drm->dev != NULL) {
++		wlr_session_close_file(drm->session, drm->dev);
++	} else if (drm->fd >= 0) {
++		close(drm->fd);
++	}
+ 	wl_event_source_remove(drm->drm_event);
+ 	free(drm);
+ }
+@@ -130,7 +135,7 @@ static void handle_dev_change(struct wl_listener *listener, void *data) {
+ 	struct wlr_drm_backend *drm = wl_container_of(listener, drm, dev_change);
+ 	struct wlr_device_change_event *change = data;
+ 
+-	if (!drm->session->active) {
++	if (!drm_is_active(drm)) {
+ 		return;
+ 	}
+ 
+@@ -235,6 +240,7 @@ struct wlr_backend *wlr_drm_backend_create(struct wlr_session *session,
+ 	drm->backend.buffer_caps = WLR_BUFFER_CAP_DMABUF;
+ 
+ 	drm->session = session;
++	drm->event_loop = session->event_loop;
+ 	wl_list_init(&drm->fbs);
+ 	wl_list_init(&drm->connectors);
+ 	wl_list_init(&drm->page_flips);
+@@ -258,7 +264,7 @@ struct wlr_backend *wlr_drm_backend_create(struct wlr_session *session,
+ 	drm->dev_remove.notify = handle_dev_remove;
+ 	wl_signal_add(&dev->events.remove, &drm->dev_remove);
+ 
+-	drm->drm_event = wl_event_loop_add_fd(session->event_loop, drm->fd,
++	drm->drm_event = wl_event_loop_add_fd(drm->event_loop, drm->fd,
+ 		WL_EVENT_READABLE, handle_drm_event, drm);
+ 	if (!drm->drm_event) {
+ 		wlr_log(WLR_ERROR, "Failed to create DRM event source");
+@@ -300,3 +306,77 @@ error_fd:
+ 	free(drm);
+ 	return NULL;
+ }
++
++struct wlr_backend *wlr_drm_backend_create_from_lease(struct wl_event_loop *loop,
++		int lease_fd) {
++	assert(loop && lease_fd >= 0);
++
++	char *name = drmGetDeviceNameFromFd2(lease_fd);
++	if (name == NULL) {
++		wlr_log_errno(WLR_ERROR, "drmGetDeviceNameFromFd2() failed for lease FD");
++		name = strdup("(drm-lease)");
++		if (name == NULL) {
++			wlr_log_errno(WLR_ERROR, "Allocation failed");
++			return NULL;
++		}
++	}
++
++	drmVersion *version = drmGetVersion(lease_fd);
++	if (version == NULL) {
++		wlr_log_errno(WLR_ERROR, "drmGetVersion() failed for lease FD");
++		free(name);
++		return NULL;
++	}
++	wlr_log(WLR_INFO, "Initializing DRM lease backend for %s (%s)",
++		name, version->name);
++	drmFreeVersion(version);
++
++	struct wlr_drm_backend *drm = calloc(1, sizeof(*drm));
++	if (!drm) {
++		wlr_log_errno(WLR_ERROR, "Allocation failed");
++		free(name);
++		return NULL;
++	}
++	wlr_backend_init(&drm->backend, &backend_impl);
++
++	drm->backend.buffer_caps = WLR_BUFFER_CAP_DMABUF;
++
++	drm->session = NULL;
++	drm->event_loop = loop;
++	wl_list_init(&drm->fbs);
++	wl_list_init(&drm->connectors);
++	wl_list_init(&drm->page_flips);
++	wl_list_init(&drm->parent_destroy.link);
++	wl_list_init(&drm->session_destroy.link);
++	wl_list_init(&drm->session_active.link);
++	wl_list_init(&drm->dev_change.link);
++	wl_list_init(&drm->dev_remove.link);
++
++	drm->dev = NULL;
++	drm->fd = lease_fd;
++	drm->name = name;
++
++	drm->drm_event = wl_event_loop_add_fd(drm->event_loop, drm->fd,
++		WL_EVENT_READABLE, handle_drm_event, drm);
++	if (!drm->drm_event) {
++		wlr_log(WLR_ERROR, "Failed to create DRM event source");
++		goto error_fd;
++	}
++
++	if (!check_drm_features(drm)) {
++		goto error_event;
++	}
++
++	if (!init_drm_resources(drm)) {
++		goto error_event;
++	}
++
++	return &drm->backend;
++
++error_event:
++	wl_event_source_remove(drm->drm_event);
++error_fd:
++	free(drm->name);
++	free(drm);
++	return NULL;
++}
+diff --git a/backend/drm/drm.c b/backend/drm/drm.c
+index bd29872..d13aca7 100644
+--- a/backend/drm/drm.c
++++ b/backend/drm/drm.c
+@@ -927,7 +927,7 @@ static bool drm_connector_commit_state(struct wlr_drm_connector *conn,
+ 		const struct wlr_output_state *state, bool test_only) {
+ 	struct wlr_drm_backend *drm = conn->backend;
+ 
+-	if (!drm->session->active) {
++	if (!drm_is_active(drm)) {
+ 		return false;
+ 	}
+ 
+@@ -1694,7 +1694,7 @@ static bool connect_drm_connector(struct wlr_drm_connector *wlr_conn,
+ 
+ 	free(current_modeinfo);
+ 
+-	wlr_output_init(output, &drm->backend, &output_impl, drm->session->event_loop, &state);
++	wlr_output_init(output, &drm->backend, &output_impl, drm->event_loop, &state);
+ 	wlr_output_state_finish(&state);
+ 
+ 	// fill out the modes
+@@ -1931,7 +1931,7 @@ void scan_drm_leases(struct wlr_drm_backend *drm) {
+ bool commit_drm_device(struct wlr_drm_backend *drm,
+ 		const struct wlr_backend_output_state *output_states, size_t output_states_len,
+ 		bool test_only) {
+-	if (!drm->session->active) {
++	if (!drm_is_active(drm)) {
+ 		return false;
+ 	}
+ 
+@@ -2070,7 +2070,7 @@ static void handle_page_flip(int fd, unsigned seq,
+ 		/* The DRM backend guarantees that the presentation event will be for
+ 		 * the last submitted frame. */
+ 		.commit_seq = conn->output.commit_seq,
+-		.presented = drm->session->active,
++		.presented = drm_is_active(drm),
+ 		.when = {
+ 			.tv_sec = tv_sec,
+ 			.tv_nsec = tv_usec * 1000,
+@@ -2081,7 +2081,7 @@ static void handle_page_flip(int fd, unsigned seq,
+ 	};
+ 	wlr_output_send_present(&conn->output, &present_event);
+ 
+-	if (drm->session->active) {
++	if (drm_is_active(drm)) {
+ 		wlr_output_send_frame(&conn->output);
+ 	}
+ }
+@@ -2124,6 +2124,10 @@ int wlr_drm_backend_get_non_master_fd(struct wlr_backend *backend) {
+ 	assert(backend);
+ 
+ 	struct wlr_drm_backend *drm = get_drm_backend_from_backend(backend);
++	if (drm->name == NULL || drm->name[0] != '/') {
++		wlr_log(WLR_ERROR, "Cannot open non-master DRM fd: unknown device path");
++		return -1;
++	}
+ 	int fd = open(drm->name, O_RDWR | O_CLOEXEC);
+ 
+ 	if (fd < 0) {
+diff --git a/backend/drm/lease_client.c b/backend/drm/lease_client.c
+new file mode 100644
+index 0000000..dffdcf8
+--- /dev/null
++++ b/backend/drm/lease_client.c
+@@ -0,0 +1,469 @@
++#include <errno.h>
++#include <inttypes.h>
++#include <stdbool.h>
++#include <stdint.h>
++#include <stdlib.h>
++#include <string.h>
++#include <unistd.h>
++#include <wayland-client-core.h>
++#include <wayland-client-protocol.h>
++#include <wayland-server-core.h>
++#include <wlr/backend/drm.h>
++#include <wlr/util/log.h>
++#include "drm-lease-v1-client-protocol.h"
++
++struct lease_device;
++
++struct lease_connector {
++	struct wl_list link; // lease_device.connectors
++	struct lease_device *device;
++	struct wp_drm_lease_connector_v1 *wp_connector;
++	char *name;
++	uint32_t connector_id;
++	bool done;
++	bool withdrawn;
++};
++
++struct lease_device {
++	struct wl_list link; // lease_client.devices
++	struct lease_client *client;
++	uint32_t global_name;
++	struct wp_drm_lease_device_v1 *wp_device;
++	struct wl_list connectors; // lease_connector.link
++	bool done;
++};
++
++struct lease_client {
++	struct wl_display *display;
++	struct wl_registry *registry;
++	struct wl_event_source *event_source;
++	struct wl_list devices; // lease_device.link
++
++	struct wp_drm_lease_v1 *lease;
++	int lease_fd;
++	bool lease_received;
++	bool lease_finished;
++
++	struct wlr_backend *drm_backend;
++	struct wl_listener backend_destroy;
++	bool destroying;
++};
++
++static void lease_connector_destroy(struct lease_connector *conn) {
++	wl_list_remove(&conn->link);
++	if (conn->wp_connector != NULL) {
++		wp_drm_lease_connector_v1_destroy(conn->wp_connector);
++	}
++	free(conn->name);
++	free(conn);
++}
++
++static void lease_device_destroy(struct lease_device *device) {
++	wl_list_remove(&device->link);
++
++	struct lease_connector *conn, *tmp;
++	wl_list_for_each_safe(conn, tmp, &device->connectors, link) {
++		lease_connector_destroy(conn);
++	}
++
++	if (device->wp_device != NULL) {
++		wl_proxy_destroy((struct wl_proxy *)device->wp_device);
++	}
++	free(device);
++}
++
++static void lease_client_destroy(struct lease_client *client) {
++	if (client->destroying) {
++		return;
++	}
++	client->destroying = true;
++
++	if (client->drm_backend != NULL) {
++		wl_list_remove(&client->backend_destroy.link);
++		client->drm_backend = NULL;
++	}
++
++	if (client->event_source != NULL) {
++		wl_event_source_remove(client->event_source);
++		client->event_source = NULL;
++	}
++
++	if (client->lease_fd >= 0) {
++		close(client->lease_fd);
++		client->lease_fd = -1;
++	}
++
++	if (client->lease != NULL) {
++		wp_drm_lease_v1_destroy(client->lease);
++		client->lease = NULL;
++		if (client->display != NULL) {
++			wl_display_flush(client->display);
++		}
++	}
++
++	struct lease_device *device, *tmp;
++	wl_list_for_each_safe(device, tmp, &client->devices, link) {
++		lease_device_destroy(device);
++	}
++
++	if (client->registry != NULL) {
++		wl_registry_destroy(client->registry);
++		client->registry = NULL;
++	}
++
++	if (client->display != NULL) {
++		wl_display_disconnect(client->display);
++		client->display = NULL;
++	}
++
++	free(client);
++}
++
++static void lease_client_revoke(struct lease_client *client) {
++	if (client->destroying) {
++		return;
++	}
++	struct wlr_backend *drm = client->drm_backend;
++	if (drm != NULL) {
++		// handle_backend_destroy calls lease_client_destroy(client)
++		wlr_backend_destroy(drm);
++	} else {
++		lease_client_destroy(client);
++	}
++}
++
++static void handle_backend_destroy(struct wl_listener *listener, void *data) {
++	struct lease_client *client =
++		wl_container_of(listener, client, backend_destroy);
++	lease_client_destroy(client);
++}
++
++static void connector_handle_name(void *data,
++		struct wp_drm_lease_connector_v1 *wp_connector, const char *name) {
++	struct lease_connector *conn = data;
++	free(conn->name);
++	conn->name = strdup(name);
++	if (conn->name == NULL) {
++		wlr_log_errno(WLR_ERROR, "strdup failed for lease connector name");
++	}
++}
++
++static void connector_handle_description(void *data,
++		struct wp_drm_lease_connector_v1 *wp_connector,
++		const char *description) {
++	// Unused
++}
++
++static void connector_handle_connector_id(void *data,
++		struct wp_drm_lease_connector_v1 *wp_connector, uint32_t connector_id) {
++	struct lease_connector *conn = data;
++	conn->connector_id = connector_id;
++}
++
++static void connector_handle_done(void *data,
++		struct wp_drm_lease_connector_v1 *wp_connector) {
++	struct lease_connector *conn = data;
++	conn->done = true;
++}
++
++static void connector_handle_withdrawn(void *data,
++		struct wp_drm_lease_connector_v1 *wp_connector) {
++	struct lease_connector *conn = data;
++	conn->withdrawn = true;
++}
++
++static const struct wp_drm_lease_connector_v1_listener connector_listener = {
++	.name = connector_handle_name,
++	.description = connector_handle_description,
++	.connector_id = connector_handle_connector_id,
++	.done = connector_handle_done,
++	.withdrawn = connector_handle_withdrawn,
++};
++
++static void device_handle_drm_fd(void *data,
++		struct wp_drm_lease_device_v1 *wp_device, int32_t fd) {
++	// We only need the leased FD from wp_drm_lease_v1.lease_fd
++	close(fd);
++}
++
++static void device_handle_connector(void *data,
++		struct wp_drm_lease_device_v1 *wp_device,
++		struct wp_drm_lease_connector_v1 *wp_connector) {
++	struct lease_device *device = data;
++	struct lease_connector *conn = calloc(1, sizeof(*conn));
++	if (conn == NULL) {
++		wlr_log_errno(WLR_ERROR, "Allocation failed for lease connector");
++		wp_drm_lease_connector_v1_destroy(wp_connector);
++		return;
++	}
++
++	conn->device = device;
++	conn->wp_connector = wp_connector;
++	wl_list_insert(device->connectors.prev, &conn->link);
++	wp_drm_lease_connector_v1_add_listener(wp_connector,
++		&connector_listener, conn);
++}
++
++static void device_handle_done(void *data,
++		struct wp_drm_lease_device_v1 *wp_device) {
++	struct lease_device *device = data;
++	device->done = true;
++}
++
++static void device_handle_released(void *data,
++		struct wp_drm_lease_device_v1 *wp_device) {
++	// Unused
++}
++
++static const struct wp_drm_lease_device_v1_listener device_listener = {
++	.drm_fd = device_handle_drm_fd,
++	.connector = device_handle_connector,
++	.done = device_handle_done,
++	.released = device_handle_released,
++};
++
++static void lease_handle_lease_fd(void *data,
++		struct wp_drm_lease_v1 *wp_lease, int32_t leased_fd) {
++	struct lease_client *client = data;
++	if (client->lease_fd >= 0) {
++		close(client->lease_fd);
++	}
++	client->lease_fd = leased_fd;
++	client->lease_received = true;
++	wlr_log(WLR_INFO, "Received DRM lease FD %d", leased_fd);
++}
++
++static void lease_handle_finished(void *data,
++		struct wp_drm_lease_v1 *wp_lease) {
++	struct lease_client *client = data;
++	client->lease_finished = true;
++	if (client->drm_backend != NULL) {
++		wlr_log(WLR_INFO, "DRM lease revoked by lessor");
++	}
++}
++
++static const struct wp_drm_lease_v1_listener lease_listener = {
++	.lease_fd = lease_handle_lease_fd,
++	.finished = lease_handle_finished,
++};
++
++static void registry_handle_global(void *data, struct wl_registry *registry,
++		uint32_t name, const char *interface, uint32_t version) {
++	struct lease_client *client = data;
++	if (strcmp(interface, wp_drm_lease_device_v1_interface.name) != 0) {
++		return;
++	}
++
++	struct lease_device *device = calloc(1, sizeof(*device));
++	if (device == NULL) {
++		wlr_log_errno(WLR_ERROR, "Allocation failed for lease device");
++		return;
++	}
++
++	device->client = client;
++	device->global_name = name;
++	wl_list_init(&device->connectors);
++	device->wp_device = wl_registry_bind(registry, name,
++		&wp_drm_lease_device_v1_interface, 1);
++	if (device->wp_device == NULL) {
++		wlr_log(WLR_ERROR, "Failed to bind wp_drm_lease_device_v1");
++		free(device);
++		return;
++	}
++
++	wl_list_insert(client->devices.prev, &device->link);
++	wp_drm_lease_device_v1_add_listener(device->wp_device,
++		&device_listener, device);
++}
++
++static void registry_handle_global_remove(void *data,
++		struct wl_registry *registry, uint32_t name) {
++	// If the lessor removes a device holding our active lease, the lease will
++	// finish or the display will disconnect.
++}
++
++static const struct wl_registry_listener registry_listener = {
++	.global = registry_handle_global,
++	.global_remove = registry_handle_global_remove,
++};
++
++static int handle_display_event(int fd, uint32_t mask, void *data) {
++	struct lease_client *client = data;
++
++	if (mask & (WL_EVENT_HANGUP | WL_EVENT_ERROR)) {
++		wlr_log(WLR_INFO, "DRM lease lessor disconnected, destroying DRM backend");
++		lease_client_revoke(client);
++		return 0;
++	}
++
++	if (mask & WL_EVENT_READABLE) {
++		if (wl_display_dispatch(client->display) < 0) {
++			wlr_log(WLR_ERROR, "DRM lease lessor display dispatch failed");
++			lease_client_revoke(client);
++			return 0;
++		}
++		if (client->lease_finished) {
++			wlr_log(WLR_INFO, "DRM lease finished, destroying DRM backend");
++			lease_client_revoke(client);
++			return 0;
++		}
++	}
++
++	if (wl_display_flush(client->display) < 0 && errno != EAGAIN) {
++		wlr_log_errno(WLR_ERROR, "DRM lease lessor display flush failed");
++		lease_client_revoke(client);
++		return 0;
++	}
++
++	return 0;
++}
++
++static struct lease_connector *find_connector(struct lease_client *client,
++		const char *target_name) {
++	struct lease_device *device;
++	wl_list_for_each(device, &client->devices, link) {
++		struct lease_connector *conn;
++		wl_list_for_each(conn, &device->connectors, link) {
++			if (conn->withdrawn || !conn->done) {
++				continue;
++			}
++			if (target_name != NULL && target_name[0] != '\0') {
++				if (conn->name != NULL && strcmp(conn->name, target_name) == 0) {
++					return conn;
++				}
++			} else {
++				return conn;
++			}
++		}
++	}
++	return NULL;
++}
++
++struct wlr_backend *wlr_drm_lease_client_backend_create(
++		struct wl_event_loop *loop) {
++	const char *lease_display = getenv("WLR_DRM_LEASE_DISPLAY");
++	if (lease_display == NULL || lease_display[0] == '\0') {
++		wlr_log(WLR_ERROR, "WLR_DRM_LEASE_DISPLAY is not set");
++		return NULL;
++	}
++
++	const char *target_conn = getenv("WLR_DRM_LEASE_CONNECTOR");
++
++	struct lease_client *client = calloc(1, sizeof(*client));
++	if (client == NULL) {
++		wlr_log_errno(WLR_ERROR, "Allocation failed");
++		return NULL;
++	}
++	client->lease_fd = -1;
++	wl_list_init(&client->devices);
++
++	wlr_log(WLR_INFO, "Connecting to DRM lease lessor display '%s'",
++		lease_display);
++	client->display = wl_display_connect(lease_display);
++	if (client->display == NULL) {
++		wlr_log_errno(WLR_ERROR, "Failed to connect to DRM lease display '%s'",
++			lease_display);
++		goto error;
++	}
++
++	client->registry = wl_display_get_registry(client->display);
++	if (client->registry == NULL) {
++		wlr_log(WLR_ERROR, "Failed to get Wayland registry from lessor");
++		goto error;
++	}
++	wl_registry_add_listener(client->registry, &registry_listener, client);
++
++	// First roundtrip: discover and bind wp_drm_lease_device_v1 globals
++	if (wl_display_roundtrip(client->display) < 0) {
++		wlr_log(WLR_ERROR, "Initial roundtrip with DRM lease lessor failed");
++		goto error;
++	}
++
++	if (wl_list_empty(&client->devices)) {
++		wlr_log(WLR_ERROR, "DRM lease lessor does not advertise wp_drm_lease_device_v1");
++		goto error;
++	}
++
++	// Second roundtrip: receive offered connectors and device done events
++	if (wl_display_roundtrip(client->display) < 0) {
++		wlr_log(WLR_ERROR, "Connector discovery roundtrip with DRM lease lessor failed");
++		goto error;
++	}
++
++	struct lease_connector *conn = find_connector(client, target_conn);
++	if (conn == NULL) {
++		if (target_conn != NULL && target_conn[0] != '\0') {
++			wlr_log(WLR_ERROR, "DRM lease connector '%s' not offered by lessor",
++				target_conn);
++		} else {
++			wlr_log(WLR_ERROR, "No DRM lease connectors offered by lessor");
++		}
++		goto error;
++	}
++
++	wlr_log(WLR_INFO, "Requesting DRM lease for connector '%s' (id %"PRIu32")",
++		conn->name ? conn->name : "(unknown)", conn->connector_id);
++
++	struct wp_drm_lease_request_v1 *req =
++		wp_drm_lease_device_v1_create_lease_request(conn->device->wp_device);
++	if (req == NULL) {
++		wlr_log(WLR_ERROR, "Failed to create wp_drm_lease_request_v1");
++		goto error;
++	}
++
++	wp_drm_lease_request_v1_request_connector(req, conn->wp_connector);
++	client->lease = wp_drm_lease_request_v1_submit(req);
++	if (client->lease == NULL) {
++		wlr_log(WLR_ERROR, "Failed to submit wp_drm_lease_request_v1");
++		goto error;
++	}
++	wp_drm_lease_v1_add_listener(client->lease, &lease_listener, client);
++
++	while (!client->lease_received && !client->lease_finished) {
++		if (wl_display_dispatch(client->display) < 0) {
++			wlr_log(WLR_ERROR, "Error waiting for DRM lease from lessor");
++			goto error;
++		}
++	}
++
++	if (!client->lease_received || client->lease_finished ||
++			client->lease_fd < 0) {
++		wlr_log(WLR_ERROR, "DRM lease request was rejected or finished");
++		goto error;
++	}
++
++	struct wlr_backend *drm =
++		wlr_drm_backend_create_from_lease(loop, client->lease_fd);
++	if (drm == NULL) {
++		wlr_log(WLR_ERROR, "Failed to create DRM backend from lease FD");
++		goto error;
++	}
++	// Ownership of lease_fd transferred to the DRM backend
++	client->lease_fd = -1;
++	client->drm_backend = drm;
++
++	client->backend_destroy.notify = handle_backend_destroy;
++	wl_signal_add(&drm->events.destroy, &client->backend_destroy);
++
++	if (wl_display_flush(client->display) < 0 && errno != EAGAIN) {
++		wlr_log_errno(WLR_ERROR, "Failed to flush DRM lease lessor display");
++		wlr_backend_destroy(drm);
++		return NULL;
++	}
++
++	client->event_source = wl_event_loop_add_fd(loop,
++		wl_display_get_fd(client->display),
++		WL_EVENT_READABLE | WL_EVENT_HANGUP | WL_EVENT_ERROR,
++		handle_display_event, client);
++	if (client->event_source == NULL) {
++		wlr_log(WLR_ERROR, "Failed to register DRM lease display event source");
++		wlr_backend_destroy(drm);
++		return NULL;
++	}
++
++	return drm;
++
++error:
++	lease_client_destroy(client);
++	return NULL;
++}
+diff --git a/backend/drm/meson.build b/backend/drm/meson.build
+index d9e5b77..825d8c5 100644
+--- a/backend/drm/meson.build
++++ b/backend/drm/meson.build
+@@ -35,11 +35,14 @@ pnpids_c = custom_target(
+ )
+ wlr_files += pnpids_c
+ 
++wlr_files += protocols_client_header['drm-lease-v1']
++
+ wlr_files += files(
+ 	'atomic.c',
+ 	'backend.c',
+ 	'drm.c',
+ 	'fb.c',
++	'lease_client.c',
+ 	'legacy.c',
+ 	'monitor.c',
+ 	'properties.c',
+diff --git a/include/backend/drm/drm.h b/include/backend/drm/drm.h
+index a8c5e07..a270061 100644
+--- a/include/backend/drm/drm.h
++++ b/include/backend/drm/drm.h
+@@ -107,6 +107,7 @@ struct wlr_drm_backend {
+ 	struct wlr_drm_plane *planes;
+ 
+ 	struct wl_event_source *drm_event;
++	struct wl_event_loop *event_loop;
+ 
+ 	struct wl_listener session_destroy;
+ 	struct wl_listener session_active;
+@@ -243,6 +244,10 @@ size_t drm_crtc_get_gamma_lut_size(struct wlr_drm_backend *drm,
+ void drm_lease_destroy(struct wlr_drm_lease *lease);
+ void drm_page_flip_destroy(struct wlr_drm_page_flip *page_flip);
+ 
++static inline bool drm_is_active(const struct wlr_drm_backend *drm) {
++	return drm->session ? drm->session->active : true;
++}
++
+ struct wlr_drm_layer *get_drm_layer(struct wlr_drm_backend *drm,
+ 	struct wlr_output_layer *layer);
+ 
+diff --git a/include/wlr/backend/drm.h b/include/wlr/backend/drm.h
+index 3ca6390..b8f26e6 100644
+--- a/include/wlr/backend/drm.h
++++ b/include/wlr/backend/drm.h
+@@ -39,6 +39,24 @@ struct wlr_drm_lease {
+ struct wlr_backend *wlr_drm_backend_create(struct wlr_session *session,
+ 	struct wlr_device *dev, struct wlr_backend *parent);
+ 
++/**
++ * Creates a DRM backend using a leased DRM file descriptor (e.g. obtained via
++ * wp_drm_lease_v1). Does not require a wlr_session; the backend is always
++ * considered active and does not subscribe to udev/session events.
++ *
++ * Takes ownership of lease_fd on success. On failure, returns NULL and the
++ * caller remains responsible for closing lease_fd.
++ */
++struct wlr_backend *wlr_drm_backend_create_from_lease(struct wl_event_loop *loop,
++	int lease_fd);
++
++/**
++ * Creates a DRM backend by connecting to a lessor Wayland compositor specified
++ * by WLR_DRM_LEASE_DISPLAY and requesting a lease via wp_drm_lease_v1.
++ * Optionally filters by connector name via WLR_DRM_LEASE_CONNECTOR.
++ */
++struct wlr_backend *wlr_drm_lease_client_backend_create(struct wl_event_loop *loop);
++
+ bool wlr_backend_is_drm(struct wlr_backend *backend);
+ bool wlr_output_is_drm(struct wlr_output *output);
+ 

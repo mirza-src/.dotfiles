@@ -49,7 +49,20 @@
     sleepWithLights = true;
   };
 
-  services.desktop.enable = true;
+  services.desktop = {
+    enable = true;
+    # Isolated MangoWM session for the TCL TV on HDMI-A-1, controlled via OpenHID.
+    # Switch `backend` between "nested" (default) and "drm-lease".
+    tvSession = {
+      enable = true;
+      backend = "nested";
+      monitor = {
+        name = "tcl-tv";
+        connector = "HDMI-A-1";
+      };
+      audioSink = "alsa_output.pci-0000_01_00.1.hdmi-stereo";
+    };
+  };
   virtualisation.workstation.enable = true;
   programs.met3d = {
     enable = true;

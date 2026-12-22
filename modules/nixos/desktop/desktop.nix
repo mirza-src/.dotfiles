@@ -143,6 +143,15 @@ in
       '';
     };
 
+    extraMangoConfig = lib.mkOption {
+      type = lib.types.lines;
+      default = "";
+      description = ''
+        Extra lines appended to the system mango config (/etc/mango/config.conf)
+        after generated `monitor_rule=` entries (used e.g. by tv-session.nix).
+      '';
+    };
+
     dms = {
       settings = lib.mkOption {
         inherit (pkgs.formats.json { }) type;
@@ -188,19 +197,31 @@ in
             scenefx = inputs.mangowm.inputs.scenefx.packages.${system}.default;
           }).overrideAttrs
             (old: {
-              patches = (old.patches or [ ]) ++ [
-                ../../../patches/mango-global-tags.patch
-                # Last matching monitor_rule wins (host defaults, then user
-                # overrides); make/model/serial match space-padded EDID values.
-                ../../../patches/mango-monitor-rules.patch
-                # /etc/mango/config.conf loads first, then the user's (or -C)
-                # config on top, instead of only as a fallback.
-                ../../../patches/mango-system-config.patch
-                # Explicit unbind/unbinds directive to remove earlier key
-                # bindings in sourced override files while keeping upstream
-                # conflict detection intact.
-                ../../../patches/mango-unbind.patch
-              ];
+              patches =
+                (old.patches or [ ])
+                ++ [
+                  ../../../patches/mango-global-tags.patch
+                  # Last matching monitor_rule wins (host defaults, then user
+                  # overrides); make/model/serial match space-padded EDID values.
+                  ../../../patches/mango-monitor-rules.patch
+                  # /etc/mango/config.conf loads first, then the user's (or -C)
+                  # config on top, instead of only as a fallback.
+                  ../../../patches/mango-system-config.patch
+                  # Explicit unbind/unbinds directive to remove earlier key
+                  # bindings in sourced override files while keeping upstream
+                  # conflict detection intact.
+                  ../../../patches/mango-unbind.patch
+                ]
+                ++ lib.optionals cfg.tvSession.enable [
+                  # `isolated:1` monitor_rule: keep desk cursor, global tags,
+                  # focus, and normal windows off the TV monitor while allowing
+                  # explicit window_rule placement.
+                  ../../../patches/mango-isolated-monitor.patch
+                  # `lease:1` monitor_rule: offer the output for DRM leasing via
+                  # wp_drm_lease_v1 instead of adding it to the desktop, and guard
+                  # VT-switch binds when running sessionless on a leased fd.
+                  ../../../patches/mango-monitor-lease.patch
+                ];
             });
       })
     ];
@@ -228,15 +249,17 @@ in
 
     # System mango config, loaded before each user's (mango-system-config.patch):
     # the host's monitor layout (services.desktop.monitors), by make/model.
-    environment.etc."mango/config.conf".text = lib.concatLines (
-      lib.mapAttrsToList (
-        label: monitor:
-        "# ${label}\nmonitor_rule="
-        + lib.concatStringsSep "," (
-          lib.mapAttrsToList (k: v: "${k}:${toString v}") (monitor.match // monitor.settings)
-        )
-      ) cfg.monitors
-    );
+    environment.etc."mango/config.conf".text =
+      lib.concatLines (
+        lib.mapAttrsToList (
+          label: monitor:
+          "# ${label}\nmonitor_rule="
+          + lib.concatStringsSep "," (
+            lib.mapAttrsToList (k: v: "${k}:${toString v}") (monitor.match // monitor.settings)
+          )
+        ) cfg.monitors
+      )
+      + lib.optionalString (cfg.extraMangoConfig != "") ("\n" + cfg.extraMangoConfig);
     # mango starts mango-session.target (-> graphical-session.target) itself,
     # so the greeter's session started the shell too. uwsm already provides
     # graphical-session.target for logins, so mask it.
