@@ -221,6 +221,9 @@ in
                   # wp_drm_lease_v1 instead of adding it to the desktop, and guard
                   # VT-switch binds when running sessionless on a leased fd.
                   ../../../patches/mango-monitor-lease.patch
+                  # Skip dbus/systemd activation env updates and stopping
+                  # graphical-session.target when MANGO_NO_ACTIVATION_ENV is set.
+                  ../../../patches/mango-no-activation-env.patch
                 ];
             });
       })

@@ -55,12 +55,21 @@
     # Switch `backend` between "nested" (default) and "drm-lease".
     tvSession = {
       enable = true;
-      backend = "nested";
+      backend = "drm-lease";
       monitor = {
         name = "tcl-tv";
         connector = "HDMI-A-1";
       };
       audioSink = "alsa_output.pci-0000_01_00.1.hdmi-stereo";
+      bluetoothHid = {
+        enable = true;
+        devices = [
+          {
+            name = "OnePlus 15R";
+            uniq = "78:ed:bc:5e:82:98";
+          }
+        ];
+      };
     };
   };
   virtualisation.workstation.enable = true;

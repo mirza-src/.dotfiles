@@ -10,6 +10,19 @@ index ca535f9..9f98480 100644
  } ConfigMonitorRule;
  
  typedef struct {
+diff --git a/include/mango/manage/monitor.h b/include/mango/manage/monitor.h
+index 13f9f1e..725469e 100644
+--- a/include/mango/manage/monitor.h
++++ b/include/mango/manage/monitor.h
+@@ -139,6 +139,8 @@ bool monitor_has_non_isolated(void);
+ bool monitor_clamp_to_non_isolated(double x, double y, double *out_x,
+ 								   double *out_y);
+ void monitor_handle_isolation_transition(Monitor *m, bool was_isolated);
++bool monitor_release_to_lease(Monitor *m);
++void monitor_reclaim_offered_leases(void);
+ Monitor *monitor_from_direction(enum wlr_direction dir);
+ Monitor *monitor_from_cycle(int32_t dir);
+ bool is_scroller_layout(Monitor *m);
 diff --git a/src/config/option_defs.c b/src/config/option_defs.c
 index 3ad4f49..27fbbfe 100644
 --- a/src/config/option_defs.c
@@ -31,6 +44,42 @@ index 3ad4f49..27fbbfe 100644
  				} else if (strcmp(key, "custom") == 0) {
  					rule->custom = CLAMP_INT(atoi(val), 0, 1);
  				} else {
+diff --git a/src/config/reapply.c b/src/config/reapply.c
+index a60efc2..dd13677 100644
+--- a/src/config/reapply.c
++++ b/src/config/reapply.c
+@@ -237,10 +237,10 @@ void reset_blur_params(void) {
+ }
+ 
+ void reapply_monitor_rules(void) {
+-	Monitor *m = NULL;
++	Monitor *m = NULL, *tmp = NULL;
+ 	int32_t ji;
+ 
+-	wl_list_for_each(m, &server.monitors, link) {
++	wl_list_for_each_safe(m, tmp, &server.monitors, link) {
+ 		ConfigMonitorRule *mr = NULL;
+ 		bool was_enabled = m->wlr_output->enabled;
+ 		m->was_isolated = m->isolated;
+@@ -253,6 +253,9 @@ void reapply_monitor_rules(void) {
+ 			}
+ 		}
+ 
++		if (mr && mr->lease > 0 && monitor_release_to_lease(m))
++			continue;
++
+ 		if (mr)
+ 			apply_rule_to_state(m, mr, &m->pending);
+ 		else {
+@@ -310,6 +313,8 @@ void reapply_monitor_rules(void) {
+ 										&m->m.height);
+ 	}
+ 
++	monitor_reclaim_offered_leases();
++
+ 	wl_list_for_each(m, &server.monitors, link) {
+ 		if (m->wlr_output->enabled && m->was_isolated != m->isolated)
+ 			monitor_handle_isolation_transition(m, m->was_isolated);
 diff --git a/src/dispatch/bind.c b/src/dispatch/bind.c
 index 22fadbe..6bce443 100644
 --- a/src/dispatch/bind.c
@@ -46,14 +95,120 @@ index 22fadbe..6bce443 100644
  
  	if (server.selected_monitor) {
 diff --git a/src/manage/monitor.c b/src/manage/monitor.c
-index c0f950c..a545372 100644
+index f2b3e5f..afbf8ef 100644
 --- a/src/manage/monitor.c
 +++ b/src/manage/monitor.c
-@@ -831,8 +831,23 @@ void handle_new_output(struct wl_listener *listener, void *data) {
+@@ -30,6 +30,7 @@
+ #include <scenefx/types/wlr_scene.h>
+ #include <unistd.h>
+ #include <wlr/backend.h>
++#include <wlr/backend/drm.h>
+ #include <wlr/backend/headless.h>
+ #include <wlr/backend/session.h>
+ #include <wlr/backend/wayland.h>
+@@ -971,6 +972,98 @@ bool apply_rule_to_state(Monitor *m, const ConfigMonitorRule *rule,
+ 	return mode_set;
+ }
+ 
++struct OfferedLeaseOutput {
++	struct wl_list link;
++	struct wlr_output *wlr_output;
++	struct wl_listener destroy;
++};
++
++static struct wl_list offered_lease_outputs = {
++	&offered_lease_outputs,
++	&offered_lease_outputs,
++};
++
++static void handle_offered_lease_output_destroy(struct wl_listener *listener,
++												void *data) {
++	(void)data;
++	struct OfferedLeaseOutput *lo = wl_container_of(listener, lo, destroy);
++	wl_list_remove(&lo->destroy.link);
++	wl_list_remove(&lo->link);
++	free(lo);
++}
++
++static bool monitor_offer_for_lease(struct wlr_output *wlr_output) {
++	if (!server.drm_lease_manager || !wlr_output_is_drm(wlr_output))
++		return false;
++
++	if (!wlr_drm_lease_v1_manager_offer_output(server.drm_lease_manager,
++											   wlr_output))
++		return false;
++
++	struct OfferedLeaseOutput *lo = ecalloc(1, sizeof(*lo));
++	lo->wlr_output = wlr_output;
++	lo->destroy.notify = handle_offered_lease_output_destroy;
++	wl_signal_add(&wlr_output->events.destroy, &lo->destroy);
++	wl_list_insert(&offered_lease_outputs, &lo->link);
++	return true;
++}
++
++bool monitor_release_to_lease(Monitor *m) {
++	if (!m || !m->wlr_output || !server.drm_lease_manager ||
++		!wlr_output_is_drm(m->wlr_output))
++		return false;
++
++	struct wlr_output *wlr_output = m->wlr_output;
++	mango_error(true, WLR_INFO, "Releasing output %s for DRM lease",
++				wlr_output->name);
++
++	struct wlr_output_state state;
++	wlr_output_state_init(&state);
++	wlr_output_state_set_enabled(&state, false);
++	wlr_output_commit_state(wlr_output, &state);
++	wlr_output_state_finish(&state);
++
++	handle_output_destroy(&m->destroy, wlr_output);
++
++	Client *c;
++	wl_list_for_each(c, &server.clients, link) {
++		if (c->mon && strcmp(c->oldmonname, wlr_output->name) == 0)
++			client_update_oldmonname_record(c, c->mon);
++	}
++
++	return monitor_offer_for_lease(wlr_output);
++}
++
++void monitor_reclaim_offered_leases(void) {
++	if (!server.drm_lease_manager)
++		return;
++
++	struct OfferedLeaseOutput *lo, *tmp;
++	wl_list_for_each_safe(lo, tmp, &offered_lease_outputs, link) {
++		const ConfigMonitorRule *mr = NULL;
++		Monitor match = {.wlr_output = lo->wlr_output};
++		for (int32_t ji = config.monitor_rules_count - 1; ji >= 0; ji--) {
++			if (monitor_matches_rule(&match, &config.monitor_rules[ji])) {
++				mr = &config.monitor_rules[ji];
++				break;
++			}
++		}
++		if (mr && mr->lease > 0)
++			continue;
++
++		struct wlr_output *wlr_output = lo->wlr_output;
++		mango_error(true, WLR_INFO, "Reclaiming output %s from DRM lease",
++					wlr_output->name);
++		wl_list_remove(&lo->destroy.link);
++		wl_list_remove(&lo->link);
++		free(lo);
++
++		wlr_drm_lease_v1_manager_withdraw_output(server.drm_lease_manager,
++												  wlr_output);
++		handle_new_output(NULL, wlr_output);
++	}
++}
++
+ void handle_new_output(struct wl_listener *listener, void *data) {
+ 	struct wlr_output *wlr_output = data;
+ 	const ConfigMonitorRule *r;
+@@ -987,6 +1080,17 @@ void handle_new_output(struct wl_listener *listener, void *data) {
  	if (!wlr_output_init_render(wlr_output, server.allocator, server.renderer))
  		return;
  
--	if (wlr_output->non_desktop) {
 +	const ConfigMonitorRule *mr = NULL;
 +	if (!wlr_output->non_desktop) {
 +		Monitor tmp = {.wlr_output = wlr_output};
@@ -65,12 +220,22 @@ index c0f950c..a545372 100644
 +		}
 +	}
 +
-+	if (wlr_output->non_desktop || (mr && mr->lease > 0)) {
+ 	if (wlr_output->non_desktop) {
  		if (server.drm_lease_manager) {
-+			if (mr && mr->lease > 0) {
-+				mango_error(true, WLR_INFO, "Offering output %s for DRM lease",
-+							wlr_output->name);
-+			}
  			wlr_drm_lease_v1_manager_offer_output(server.drm_lease_manager,
- 												  wlr_output);
- 		}
+@@ -995,6 +1099,15 @@ void handle_new_output(struct wl_listener *listener, void *data) {
+ 		return;
+ 	}
+ 
++	if (mr && mr->lease > 0) {
++		if (server.drm_lease_manager) {
++			mango_error(true, WLR_INFO, "Offering output %s for DRM lease",
++						wlr_output->name);
++			monitor_offer_for_lease(wlr_output);
++		}
++		return;
++	}
++
+ 	struct wl_event_loop *loop = wl_display_get_event_loop(server.display);
+ 	m = wlr_output->data = ecalloc(1, sizeof(*m));
+ 	wlr_output_state_init(&m->pending);

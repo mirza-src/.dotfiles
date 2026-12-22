@@ -63,6 +63,9 @@ let
     border_px=0
 
     # Route media volume keys to the TV audio sink instead of desk audio.
+    unbind=none,XF86AudioRaiseVolume
+    unbind=none,XF86AudioLowerVolume
+    unbind=none,XF86AudioMute
     ${volumeBinds}
 
     ${cfg.extraConfig}
@@ -77,11 +80,321 @@ let
     (toString cfg.openhid.port)
     "-name"
     cfg.openhid.name
-  ]
-  ++ lib.optionals (cfg.openhid.pin != null) [
-    "-pin"
-    cfg.openhid.pin
   ];
+
+  tvEvdevBridge = pkgs.stdenv.mkDerivation {
+    pname = "tv-evdev-bridge";
+    version = "0.1.0";
+    dontUnpack = true;
+    nativeBuildInputs = [
+      pkgs.pkg-config
+      pkgs.wayland-scanner
+    ];
+    buildInputs = [
+      pkgs.wayland
+      pkgs.libxkbcommon
+    ];
+    buildPhase = ''
+      runHook preBuild
+      wayland-scanner client-header \
+        ${pkgs.wlroots_0_20.src}/protocol/wlr-virtual-pointer-unstable-v1.xml \
+        wlr-virtual-pointer-unstable-v1-client-protocol.h
+      wayland-scanner private-code \
+        ${pkgs.wlroots_0_20.src}/protocol/wlr-virtual-pointer-unstable-v1.xml \
+        wlr-virtual-pointer-unstable-v1-protocol.c
+      wayland-scanner client-header \
+        ${pkgs.wlroots_0_20.src}/protocol/virtual-keyboard-unstable-v1.xml \
+        virtual-keyboard-unstable-v1-client-protocol.h
+      wayland-scanner private-code \
+        ${pkgs.wlroots_0_20.src}/protocol/virtual-keyboard-unstable-v1.xml \
+        virtual-keyboard-unstable-v1-protocol.c
+      $CC -O2 -Wall -Wextra -Werror \
+        ${./tv-evdev-bridge.c} \
+        wlr-virtual-pointer-unstable-v1-protocol.c \
+        virtual-keyboard-unstable-v1-protocol.c \
+        -I. \
+        $(pkg-config --cflags --libs wayland-client xkbcommon) \
+        -o tv-evdev-bridge
+      runHook postBuild
+    '';
+    installPhase = ''
+      runHook preInstall
+      install -Dm755 tv-evdev-bridge "$out/bin/tv-evdev-bridge"
+      runHook postInstall
+    '';
+  };
+
+  btBridgeArgs = lib.concatMap (
+    dev:
+    lib.optionals (dev.name != null) [
+      "-name"
+      (lib.escapeShellArg dev.name)
+    ]
+    ++ lib.optionals (dev.uniq != null) [
+      "-uniq"
+      (lib.escapeShellArg dev.uniq)
+    ]
+  ) cfg.bluetoothHid.devices;
+
+  btUdevRules = lib.concatStringsSep "\n" (
+    lib.concatMap (
+      dev:
+      lib.optionals (dev.name != null) [
+        ''ACTION=="add|change", SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="${dev.name}*", TAG+="uaccess"''
+      ]
+      ++ lib.optionals (dev.uniq != null) (
+        let
+          lower = lib.toLower dev.uniq;
+          upper = lib.toUpper dev.uniq;
+        in
+        [
+          ''ACTION=="add|change", SUBSYSTEM=="input", KERNEL=="event*", ATTRS{uniq}=="${lower}", TAG+="uaccess"''
+        ]
+        ++ lib.optionals (upper != lower) [
+          ''ACTION=="add|change", SUBSYSTEM=="input", KERNEL=="event*", ATTRS{uniq}=="${upper}", TAG+="uaccess"''
+        ]
+      )
+    ) cfg.bluetoothHid.devices
+  );
+
+  baseTvMonitorSettings = removeAttrs (tvMon.settings or { }) [
+    "isolated"
+    "lease"
+  ];
+  normalTvMonitorRule = formatMonitorRule (
+    tvMonMatch
+    // baseTvMonitorSettings
+    // {
+      isolated = 0;
+      lease = 0;
+    }
+  );
+  nestedTvMonitorRule = formatMonitorRule (
+    tvMonMatch
+    // baseTvMonitorSettings
+    // {
+      isolated = 1;
+      lease = 0;
+    }
+  );
+  drmLeaseTvMonitorRule = formatMonitorRule (
+    tvMonMatch
+    // baseTvMonitorSettings
+    // {
+      isolated = 0;
+      lease = 1;
+    }
+  );
+
+  tvToggleScript = pkgs.writeShellScriptBin "tv-session-toggle" ''
+    set -euo pipefail
+
+    action="''${1:-toggle}"
+    state_dir="''${XDG_STATE_HOME:-$HOME/.local/state}/mango"
+    mode_conf="$state_dir/tv-mode.conf"
+    mode_state="$state_dir/tv-mode"
+    backend_state="$state_dir/tv-backend"
+    runtime_dir="''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+    connector=${lib.escapeShellArg cfg.monitor.connector}
+    default_backend=${lib.escapeShellArg cfg.backend}
+    normal_rule=${lib.escapeShellArg normalTvMonitorRule}
+    nested_rule=${lib.escapeShellArg nestedTvMonitorRule}
+    drm_lease_rule=${lib.escapeShellArg drmLeaseTvMonitorRule}
+    systemctl="${pkgs.systemd}/bin/systemctl"
+    mmsg="${pkgs.mango}/bin/mmsg"
+
+    find_primary_sock() {
+      local tv_pid tv_sock="" sock out
+      tv_pid="$("$systemctl" --user show -p MainPID --value tv-session.service 2>/dev/null || true)"
+      if [[ "$tv_pid" =~ ^[0-9]+$ ]] && (( tv_pid > 0 )); then
+        tv_sock="$runtime_dir/mango-$tv_pid.sock"
+      fi
+
+      is_primary_sock() {
+        local cand="$1"
+        [[ -S "$cand" ]] && [[ "$cand" != "$tv_sock" ]] || return 1
+        out="$(MANGO_INSTANCE_SIGNATURE="$cand" "$mmsg" get all-monitors 2>/dev/null)" || return 1
+        [[ "$out" != *'"name":"WL-1"'* ]]
+      }
+
+      if [[ -n "''${MANGO_INSTANCE_SIGNATURE:-}" ]] && is_primary_sock "$MANGO_INSTANCE_SIGNATURE"; then
+        printf '%s\n' "$MANGO_INSTANCE_SIGNATURE"
+        return 0
+      fi
+      for sock in "$runtime_dir"/mango-*.sock; do
+        if is_primary_sock "$sock"; then
+          printf '%s\n' "$sock"
+          return 0
+        fi
+      done
+      return 1
+    }
+
+    reload_primary() {
+      local sock
+      if sock="$(find_primary_sock)"; then
+        MANGO_INSTANCE_SIGNATURE="$sock" "$mmsg" dispatch reload_config >/dev/null 2>&1 || true
+      fi
+    }
+
+    wait_for_connector() {
+      local i sock
+      for (( i = 0; i < 20; i++ )); do
+        if sock="$(find_primary_sock)" && \
+           MANGO_INSTANCE_SIGNATURE="$sock" "$mmsg" get all-monitors 2>/dev/null | grep -q "\"name\":\"$connector\""; then
+          return 0
+        fi
+        sleep 0.1
+      done
+      return 0
+    }
+
+    notify_msg() {
+      local msg="$1"
+      if command -v dms >/dev/null 2>&1; then
+        dms notify "TV Session" "$msg" >/dev/null 2>&1 || true
+      elif command -v notify-send >/dev/null 2>&1; then
+        notify-send "TV Session" "$msg" >/dev/null 2>&1 || true
+      fi
+    }
+
+    current_mode() {
+      local val=""
+      if [[ -r "$mode_state" ]]; then
+        val="$(<"$mode_state")"
+      fi
+      if [[ "$val" == "normal" || "$val" == "isolated" ]]; then
+        printf '%s\n' "$val"
+      elif [[ -s "$mode_conf" ]]; then
+        printf 'normal\n'
+      else
+        printf 'isolated\n'
+      fi
+    }
+
+    current_backend() {
+      local val=""
+      if [[ -r "$backend_state" ]]; then
+        val="$(<"$backend_state")"
+      fi
+      if [[ "$val" == "nested" || "$val" == "drm-lease" ]]; then
+        printf '%s\n' "$val"
+      else
+        printf '%s\n' "$default_backend"
+      fi
+    }
+
+    set_normal() {
+      mkdir -p "$state_dir"
+      printf 'normal\n' > "$mode_state"
+      printf '%s\n' "$normal_rule" > "$mode_conf"
+      # Reload MangoWM #1 before stopping tv-session.service so a released DRM
+      # lease is reclaimed into the desktop instead of immediately re-offered.
+      reload_primary
+      if [[ "$(current_backend)" == "drm-lease" ]]; then
+        "$systemctl" --user stop tv-session.service || true
+      fi
+      notify_msg "TV switched to normal monitor mode"
+    }
+
+    set_stop() {
+      mkdir -p "$state_dir"
+      printf 'normal\n' > "$mode_state"
+      printf '%s\n' "$normal_rule" > "$mode_conf"
+      reload_primary
+      "$systemctl" --user stop tv-session.service || true
+      notify_msg "TV session stopped (normal monitor mode)"
+    }
+
+    set_isolated() {
+      local backend
+      backend="$(current_backend)"
+      mkdir -p "$state_dir"
+      printf 'isolated\n' > "$mode_state"
+      if [[ "$backend" == "drm-lease" ]]; then
+        printf '%s\n' "$drm_lease_rule" > "$mode_conf"
+      else
+        printf '%s\n' "$nested_rule" > "$mode_conf"
+      fi
+      reload_primary
+      "$systemctl" --user start tv-session.service || true
+      notify_msg "TV switched to isolated session mode ($backend)"
+    }
+
+    set_nested() {
+      local prev_backend
+      prev_backend="$(current_backend)"
+      mkdir -p "$state_dir"
+      printf 'nested\n' > "$backend_state"
+      printf 'isolated\n' > "$mode_state"
+      printf '%s\n' "$nested_rule" > "$mode_conf"
+      # Reload MangoWM #1 before stopping so a released DRM lease is reclaimed
+      # directly into isolated:1 instead of immediately re-offered.
+      reload_primary
+      if [[ "$prev_backend" == "drm-lease" ]]; then
+        "$systemctl" --user stop tv-session.service || true
+        wait_for_connector
+      fi
+      "$systemctl" --user start tv-session.service || true
+      notify_msg "TV backend switched to nested"
+    }
+
+    set_drm_lease() {
+      local prev_backend
+      prev_backend="$(current_backend)"
+      mkdir -p "$state_dir"
+      printf 'drm-lease\n' > "$backend_state"
+      printf 'isolated\n' > "$mode_state"
+      if [[ "$prev_backend" != "drm-lease" ]]; then
+        "$systemctl" --user stop tv-session.service || true
+      fi
+      printf '%s\n' "$drm_lease_rule" > "$mode_conf"
+      reload_primary
+      "$systemctl" --user start tv-session.service || true
+      notify_msg "TV backend switched to drm-lease"
+    }
+
+    case "$action" in
+      status)
+        printf '%s (%s)\n' "$(current_mode)" "$(current_backend)"
+        ;;
+      normal)
+        set_normal
+        ;;
+      stop)
+        set_stop
+        ;;
+      isolated)
+        set_isolated
+        ;;
+      nested)
+        set_nested
+        ;;
+      drm-lease)
+        set_drm_lease
+        ;;
+      switch-backend)
+        if [[ "$(current_backend)" == "nested" ]]; then
+          set_drm_lease
+        else
+          set_nested
+        fi
+        ;;
+      toggle)
+        if [[ "$(current_mode)" == "normal" ]]; then
+          set_isolated
+        else
+          set_normal
+        fi
+        ;;
+      *)
+        printf 'Usage: %s [toggle|isolated|normal|stop|nested|drm-lease|switch-backend|status]\n' "$0" >&2
+        exit 1
+        ;;
+    esac
+  '';
+
+  dmsGsettingsSchemaDir = config.systemd.user.services.dms.environment.GSETTINGS_SCHEMA_DIR or null;
 
   tvStartupScript = pkgs.writeShellScript "tv-session-startup" ''
     set -euo pipefail
@@ -93,12 +406,55 @@ let
     # (e.g. wayland-1) so tools can always target ${cfg.waylandDisplay}.
     ln -sfn "$runtime_dir/$WAYLAND_DISPLAY" "$tv_link"
 
-    ${lib.optionalString cfg.openhid.enable ''
-      "${cfg.openhid.package}/bin/openhid-receiver" ${lib.concatStringsSep " " openhidFlags} &
-      openhid_pid=$!
-      trap 'kill "$openhid_pid" 2>/dev/null || true' EXIT
-      wait "$openhid_pid" || true
+    pids=()
+    cleanup() {
+      for pid in "''${pids[@]}"; do
+        kill "$pid" 2>/dev/null || true
+      done
+    }
+    trap cleanup EXIT
+
+    ${lib.optionalString cfg.dms.enable ''
+      export QS_DISABLE_CRASH_HANDLER=1
+      ${lib.optionalString (dmsGsettingsSchemaDir != null) ''
+        export GSETTINGS_SCHEMA_DIR=${lib.escapeShellArg dmsGsettingsSchemaDir}
+      ''}
+      "${cfg.dms.package}/bin/dms" run &
+      pids+=($!)
     ''}
+
+    ${lib.optionalString cfg.openhid.enable ''
+      ${
+        if cfg.openhid.pin != null then
+          ''
+            openhid_pin=${lib.escapeShellArg cfg.openhid.pin}
+          ''
+        else
+          ''
+            state_dir="''${XDG_STATE_HOME:-$HOME/.local/state}"
+            pin_file="$state_dir/openhid-tv.pin"
+            mkdir -p "$state_dir"
+            if [[ -s "$pin_file" ]]; then
+              openhid_pin="$(<"$pin_file")"
+            else
+              openhid_pin="$(${pkgs.coreutils}/bin/shuf -i 100000-999999 -n 1)"
+              umask 077
+              printf '%s\n' "$openhid_pin" > "$pin_file"
+            fi
+          ''
+      }
+      "${cfg.openhid.package}/bin/openhid-receiver" ${lib.concatStringsSep " " openhidFlags} -pin "$openhid_pin" &
+      pids+=($!)
+    ''}
+
+    ${lib.optionalString (cfg.bluetoothHid.enable && cfg.bluetoothHid.devices != [ ]) ''
+      "${tvEvdevBridge}/bin/tv-evdev-bridge" ${lib.concatStringsSep " " btBridgeArgs} &
+      pids+=($!)
+    ''}
+
+    if (( ''${#pids[@]} > 0 )); then
+      wait "''${pids[@]}" || true
+    fi
   '';
 
   tvLaunchScript = pkgs.writeShellScript "tv-session-launch" ''
@@ -106,34 +462,68 @@ let
 
     runtime_dir="''${XDG_RUNTIME_DIR:?XDG_RUNTIME_DIR must be set}"
     export XDG_CONFIG_HOME="''${XDG_CONFIG_HOME:-$HOME/.config}"
+    export MANGO_NO_ACTIVATION_ENV=1
+    export PATH="$HOME/.nix-profile/bin:/etc/profiles/per-user/''${USER:-$(id -un)}/bin:/run/current-system/sw/bin:$PATH"
 
     ${lib.optionalString (cfg.audioSink != null) ''
       export PULSE_SINK=${lib.escapeShellArg cfg.audioSink}
       export PIPEWIRE_PROPS='{ target.object = "${cfg.audioSink}" }'
     ''}
 
-    ${
-      if cfg.backend == "nested" then
-        ''
-          export WLR_BACKENDS=wayland
-          export WLR_WL_OUTPUTS=1
-        ''
-      else
-        ''
-          export WLR_DRM_LEASE_DISPLAY="''${WAYLAND_DISPLAY:-wayland-0}"
-          export WLR_DRM_LEASE_CONNECTOR=${lib.escapeShellArg cfg.monitor.connector}
-          unset WAYLAND_DISPLAY
-          export WLR_BACKENDS=drm-lease
-          ${lib.optionalString (cfg.drmLease.renderDevice != null) ''
-            export WLR_RENDER_DRM_DEVICE=${lib.escapeShellArg cfg.drmLease.renderDevice}
-          ''}
-          ${lib.optionalString cfg.drmLease.noHardwareCursors ''
-            export WLR_NO_HARDWARE_CURSORS=1
-          ''}
-        ''
-    }
+    if [[ -z "''${WAYLAND_DISPLAY:-}" ]] || \
+       [[ ! -S "$runtime_dir/$WAYLAND_DISPLAY" ]] || \
+       ([[ -e "$runtime_dir/$WAYLAND_DISPLAY.lock" ]] && ${pkgs.util-linux}/bin/flock -n "$runtime_dir/$WAYLAND_DISPLAY.lock" true 2>/dev/null); then
+      if [[ -S "$runtime_dir/wayland-0" ]]; then
+        export WAYLAND_DISPLAY=wayland-0
+      fi
+    fi
 
-    exec "${pkgs.mango}/bin/mango" -c /etc/mango/tv-session.conf -s "${tvStartupScript}"
+    backend_file="''${XDG_STATE_HOME:-$HOME/.local/state}/mango/tv-backend"
+    backend=${lib.escapeShellArg cfg.backend}
+    if [[ -r "$backend_file" ]]; then
+      val="$(<"$backend_file")"
+      if [[ "$val" == "nested" || "$val" == "drm-lease" ]]; then
+        backend="$val"
+      fi
+    fi
+
+    if [[ "$backend" == "nested" ]]; then
+      export WLR_BACKENDS=wayland
+      export WLR_WL_OUTPUTS=1
+      export WLR_NO_HARDWARE_CURSORS=1
+    else
+      export WLR_DRM_LEASE_DISPLAY="''${WAYLAND_DISPLAY:-wayland-0}"
+      export WLR_DRM_LEASE_CONNECTOR=${lib.escapeShellArg cfg.monitor.connector}
+      unset WAYLAND_DISPLAY
+      export WLR_BACKENDS=drm-lease
+      ${lib.optionalString (cfg.drmLease.renderDevice != null) ''
+        export WLR_RENDER_DRM_DEVICE=${lib.escapeShellArg cfg.drmLease.renderDevice}
+      ''}
+      ${lib.optionalString cfg.drmLease.noHardwareCursors ''
+        export WLR_NO_HARDWARE_CURSORS=1
+      ''}
+    fi
+
+    tv_conf="$runtime_dir/mango-tv.conf"
+    : > "$tv_conf"
+    mango_config_dir="$XDG_CONFIG_HOME/mango"
+    for fragment in \
+      dms/colors.conf \
+      dms/layout.conf \
+      dms/cursor.conf \
+      dms/input.conf \
+      dms/windowrules.conf \
+      dms/binds.conf \
+      overrides/layout.conf \
+      overrides/binds.conf \
+      overrides/windowrules.conf; do
+      if [[ -r "$mango_config_dir/$fragment" ]]; then
+        printf 'source=%s\n' "$mango_config_dir/$fragment" >> "$tv_conf"
+      fi
+    done
+    printf 'source=/etc/mango/tv-session.conf\n' >> "$tv_conf"
+
+    exec "${pkgs.mango}/bin/mango" -c "$tv_conf" -s "${tvStartupScript}"
   '';
 
   tvHotplugScript = pkgs.writeShellScript "tv-session-hotplug" ''
@@ -154,10 +544,14 @@ let
     }
 
     sync_state() {
+      local mode_state="''${XDG_STATE_HOME:-$HOME/.local/state}/mango/tv-mode"
+      if [[ -r "$mode_state" && "$(<"$mode_state")" == "normal" ]]; then
+        return 0
+      fi
       if connector_connected; then
         # Brief settle so MangoWM #1 finishes adding/offering the output.
         sleep 1
-        if connector_connected; then
+        if connector_connected && ! ([[ -r "$mode_state" && "$(<"$mode_state")" == "normal" ]]); then
           "$systemctl" --user start tv-session.service || true
         fi
       else
@@ -233,6 +627,19 @@ in
       description = "Automatically start/stop `tv-session.service` when the TV connector is plugged/unplugged.";
     };
 
+    dms = {
+      enable = lib.mkOption {
+        type = lib.types.bool;
+        default = config.programs.dank-material-shell.enable;
+        description = "Run a dedicated DMS shell instance inside the TV MangoWM session.";
+      };
+      package = lib.mkOption {
+        type = lib.types.package;
+        default = config.programs.dank-material-shell.package;
+        description = "DMS package to launch in the TV session.";
+      };
+    };
+
     openhid = {
       enable = lib.mkOption {
         type = lib.types.bool;
@@ -272,6 +679,49 @@ in
       description = "Extra lines appended to `/etc/mango/tv-session.conf`.";
     };
 
+    toggleKeybind = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = "SUPER+ALT,t";
+      description = "MangoWM keybind to toggle the TV between isolated session and normal monitor mode.";
+    };
+
+    backendToggleKeybind = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      example = "SUPER+ALT,b";
+      description = "Optional MangoWM keybind to switch the TV backend between nested and drm-lease on the fly.";
+    };
+
+    bluetoothHid = {
+      enable = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+        description = "Grab matching Bluetooth HID evdev devices with EVIOCGRAB and forward them exclusively to the TV MangoWM session.";
+      };
+      devices = lib.mkOption {
+        type = lib.types.listOf (
+          lib.types.submodule {
+            options = {
+              name = lib.mkOption {
+                type = lib.types.nullOr lib.types.str;
+                default = null;
+                example = "OnePlus 15R";
+                description = "Device name prefix to match (AVRCP media buttons are always excluded).";
+              };
+              uniq = lib.mkOption {
+                type = lib.types.nullOr lib.types.str;
+                default = null;
+                example = "78:ed:bc:5e:82:98";
+                description = "Device unique ID (Bluetooth MAC address, case-insensitive) to match.";
+              };
+            };
+          }
+        );
+        default = [ ];
+        description = "List of Bluetooth HID devices to route exclusively to the TV MangoWM session.";
+      };
+    };
+
     drmLease = {
       renderDevice = lib.mkOption {
         type = lib.types.nullOr lib.types.str;
@@ -302,7 +752,7 @@ in
           serviceConfig = {
             Type = "simple";
             ExecStart = "${tvLaunchScript}";
-            ExecStopPost = "${pkgs.coreutils}/bin/rm -f %t/${cfg.waylandDisplay}";
+            ExecStopPost = "${pkgs.coreutils}/bin/rm -f %t/${cfg.waylandDisplay} %t/mango-tv.conf";
             Restart = "on-failure";
             RestartSec = 2;
           };
@@ -324,18 +774,30 @@ in
         networking.firewall.allowedTCPPorts = lib.mkIf (cfg.openhid.enable && cfg.openhid.openFirewall) [
           cfg.openhid.port
         ];
-      }
 
-      (lib.mkIf (cfg.backend == "nested") {
-        services.desktop.monitors.${cfg.monitor.name}.settings.isolated = 1;
+        environment.systemPackages = [ tvToggleScript ];
+
+        services.udev.packages = lib.mkIf (cfg.bluetoothHid.enable && btUdevRules != "") [
+          (pkgs.writeTextDir "etc/udev/rules.d/70-tv-bluetooth-hid.rules" (btUdevRules + "\n"))
+        ];
+
         services.desktop.extraMangoConfig = ''
-          # Pin the nested TV MangoWM window fullscreen and unfocused on ${cfg.monitor.connector}.
-          window_rule=app_id:^wlroots$,monitor:^${cfg.monitor.connector}$,is_fullscreen:1,is_open_silent:1,no_focus:1
+          # Optional override written by tv-session-toggle to switch TV mode/backend at runtime.
+          source_optional=~/.local/state/mango/tv-mode.conf
+          # Pin the nested TV MangoWM window fullscreen on ${cfg.monitor.connector}.
+          window_rule=app_id:^wlroots$,monitor:^${cfg.monitor.connector}$,is_fullscreen:1,is_open_silent:1
+        ''
+        + lib.optionalString (cfg.toggleKeybind != null) ''
+          # Toggle TV between isolated session and normal monitor mode.
+          bind=${cfg.toggleKeybind},spawn,tv-session-toggle
+        ''
+        + lib.optionalString (cfg.backendToggleKeybind != null) ''
+          # Switch TV backend between nested and drm-lease on the fly.
+          bind=${cfg.backendToggleKeybind},spawn,tv-session-toggle switch-backend
         '';
-      })
 
-      (lib.mkIf (cfg.backend == "drm-lease") {
-        services.desktop.monitors.${cfg.monitor.name}.settings.lease = 1;
+        # Always include the DRM lease client backend patch so tv-session-toggle
+        # can switch between nested and drm-lease at runtime without rebuilding.
         # mkAfter so this composes on top of patches/wlroots-dynamic-primary.patch
         # if a host ever enables both.
         nixpkgs.overlays = lib.mkAfter [
@@ -347,6 +809,14 @@ in
             });
           })
         ];
+      }
+
+      (lib.mkIf (cfg.backend == "nested") {
+        services.desktop.monitors.${cfg.monitor.name}.settings.isolated = 1;
+      })
+
+      (lib.mkIf (cfg.backend == "drm-lease") {
+        services.desktop.monitors.${cfg.monitor.name}.settings.lease = 1;
       })
     ]
   );

@@ -1,5 +1,5 @@
 diff --git a/docs/bindings/keys.md b/docs/bindings/keys.md
-index aa18754..6d7964d 100644
+index 1b4be80..285923d 100644
 --- a/docs/bindings/keys.md
 +++ b/docs/bindings/keys.md
 @@ -163,6 +163,7 @@ bindr=Super,Super_L,spawn,rofi -show run
@@ -23,10 +23,10 @@ index 7ffcc19..d5c8bf4 100644
  | `special_tag_cross_monitor` | `0` | Migrate windows on other monitors' special tags to the monitor where the special tag is activated, copying their special-tag layout. Floating windows are rescaled and centered for the target monitor. |
  | `single_scratchpad` | `1` | Only allow one scratchpad (named or standard) to be visible at a time. |
 diff --git a/include/mango/config/parse.h b/include/mango/config/parse.h
-index 648d4d1..76f2e96 100644
+index 36bed7a..79910b5 100644
 --- a/include/mango/config/parse.h
 +++ b/include/mango/config/parse.h
-@@ -407,6 +407,7 @@ typedef struct {
+@@ -408,6 +408,7 @@ typedef struct {
  	int32_t special_tag_cross_monitor;
  	int32_t focus_cross_tag;
  	int32_t view_current_to_back;
@@ -47,7 +47,7 @@ index 9366193..da46e18 100644
  int32_t spawn_shell(const Arg *arg);
  int32_t spawn_on_empty(const Arg *arg);
 diff --git a/include/mango/manage/monitor.h b/include/mango/manage/monitor.h
-index 0431ac0..ad60a16 100644
+index a4111f6..2d1ffb7 100644
 --- a/include/mango/manage/monitor.h
 +++ b/include/mango/manage/monitor.h
 @@ -130,6 +130,9 @@ bool is_special_active(const Monitor *m);
@@ -61,10 +61,10 @@ index 0431ac0..ad60a16 100644
  Monitor *monitor_from_cycle(int32_t dir);
  bool is_scroller_layout(Monitor *m);
 diff --git a/src/config/binding_parse.c b/src/config/binding_parse.c
-index 06732c4..352044a 100644
+index 568f1da..f7743af 100644
 --- a/src/config/binding_parse.c
 +++ b/src/config/binding_parse.c
-@@ -743,6 +743,12 @@ FuncType parse_func_name(char *func_name, Arg *arg, char *arg_value,
+@@ -751,6 +751,12 @@ FuncType parse_func_name(char *func_name, Arg *arg, char *arg_value,
  		if ((*arg).i == UNDIR) {
  			(*arg).v = strdup(arg_value);
  		};
@@ -78,7 +78,7 @@ index 06732c4..352044a 100644
  		func = increase_gaps;
  		(*arg).i = atoi(arg_value);
 diff --git a/src/config/option_defs.c b/src/config/option_defs.c
-index e493b46..c582c44 100644
+index 2a04202..e31ae50 100644
 --- a/src/config/option_defs.c
 +++ b/src/config/option_defs.c
 @@ -312,6 +312,8 @@ bool parse_option(Config *config, char *key, char *value, int line_number) {
@@ -90,7 +90,7 @@ index e493b46..c582c44 100644
  	} else if (strcmp(key, "blur") == 0) {
  		config->blur = atoi(value);
  	} else if (strcmp(key, "blur_layer") == 0) {
-@@ -2614,6 +2616,7 @@ void set_value_default() {
+@@ -2617,6 +2619,7 @@ void set_value_default() {
  	config.axis_scroll_factor = 1.0;
  	config.trackpad_scroll_factor = 1.0;
  	config.view_current_to_back = 0;
@@ -98,7 +98,7 @@ index e493b46..c582c44 100644
  	config.single_scratchpad = 1;
  	config.xwayland_persistence = 1;
  	config.xwayland_ignore_scale = 0;
-@@ -3011,6 +3014,7 @@ void override_config(void) {
+@@ -3014,6 +3017,7 @@ void override_config(void) {
  		CLAMP_INT(config.special_tag_cross_monitor, 0, 1);
  	config.focus_cross_tag = CLAMP_INT(config.focus_cross_tag, 0, 1);
  	config.view_current_to_back = CLAMP_INT(config.view_current_to_back, 0, 1);
@@ -107,7 +107,7 @@ index e493b46..c582c44 100644
  	config.float_full_to_top = CLAMP_INT(config.float_full_to_top, 0, 1);
  	config.snap_distance = CLAMP_INT(config.snap_distance, 0, 99999);
 diff --git a/src/dispatch/bind.c b/src/dispatch/bind.c
-index f95a412..1fad795 100644
+index cc31dd2..3b68fa4 100644
 --- a/src/dispatch/bind.c
 +++ b/src/dispatch/bind.c
 @@ -40,11 +40,58 @@
@@ -218,7 +218,7 @@ index f95a412..1fad795 100644
  	return 0;
  }
  
-@@ -1511,6 +1564,12 @@ int32_t tag(const Arg *arg) {
+@@ -1534,6 +1587,12 @@ int32_t tag(const Arg *arg) {
  	if (!server.selected_monitor)
  		return 0;
  	Client *target_client = arg->tc ? arg->tc : server.selected_monitor->sel;
@@ -231,7 +231,7 @@ index f95a412..1fad795 100644
  	tag_client(arg, target_client);
  	return 0;
  }
-@@ -1546,29 +1605,75 @@ int32_t tag_monitor(const Arg *arg) {
+@@ -1569,29 +1628,75 @@ int32_t tag_monitor(const Arg *arg) {
  		return 0;
  
  	uint32_t newtags = arg->ui ? arg->ui : arg->i2 ? c->tags : 0;
@@ -322,7 +322,7 @@ index f95a412..1fad795 100644
  	return 0;
  }
  
-@@ -2067,6 +2172,63 @@ bool view_shift_tag(const Arg *arg, int dir) {
+@@ -2090,6 +2195,63 @@ bool view_shift_tag(const Arg *arg, int dir) {
  	cur = get_tags_first_tag_num(m->tagset[m->seltags]);
  	last = config.tag_gather ? tag_gather_last_tag_num(m)
  							 : (uint32_t)config.tag_num;
@@ -386,8 +386,41 @@ index f95a412..1fad795 100644
  	target = m->tagset[m->seltags];
  
  	if (dir < 0) {
+diff --git a/src/ext-protocol/ext-workspace.c b/src/ext-protocol/ext-workspace.c
+index 491adc1..81e6291 100644
+--- a/src/ext-protocol/ext-workspace.c
++++ b/src/ext-protocol/ext-workspace.c
+@@ -3,6 +3,7 @@
+ #include "mango/common/server.h"
+ #include "mango/common/util.h"
+ #include "mango/dispatch/bind.h"
++#include "mango/input/pointer.h"
+ #include "mango/manage/client.h"
+ #include "mango/manage/monitor.h"
+ 
+@@ -15,6 +16,20 @@ void goto_workspace(struct workspace *target) {
+ 		set_overview(&(Arg){0}, true, target->m);
+ 		return;
+ 	} else {
++		if (config.global_tags) {
++			Monitor *owner = global_tag_owner(tag, NULL);
++			if (owner && owner != target->m) {
++				set_selected_monitor(owner);
++				if (config.warpcursor)
++					pointer_warp_to_monitor(owner);
++				if (!(get_monitor_active_tagset(owner) & tag))
++					client_view_on_monitor(&(Arg){.ui = tag}, true, owner,
++										   true);
++				else
++					client_focus(client_focus_top(owner), 1);
++				return;
++			}
++		}
+ 		client_view_on_monitor(&(Arg){.ui = tag}, true, target->m, true);
+ 	}
+ }
 diff --git a/src/manage/monitor.c b/src/manage/monitor.c
-index e90f11b..552383a 100644
+index 1c15b2b..edb1293 100644
 --- a/src/manage/monitor.c
 +++ b/src/manage/monitor.c
 @@ -86,6 +86,82 @@ uint32_t get_monitor_active_tagset(const Monitor *m) {
