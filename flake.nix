@@ -115,12 +115,6 @@ rec {
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
-    # cue: voice + screenshot feedback capture daemon (hosts/nixos/legion).
-    cue = {
-      url = "github:mirza-src/cue";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-
     # hearth: zero-cloud E2EE local-network video call and camera mirror server.
     hearth = {
       url = "github:mirza-src/hearth";

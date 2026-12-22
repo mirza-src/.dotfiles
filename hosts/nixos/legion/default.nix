@@ -18,6 +18,8 @@
     inputs.nixos-hardware.nixosModules.common-pc
     inputs.nixos-hardware.nixosModules.common-pc-ssd
     inputs.nixos-hardware.nixosModules.common-cpu-intel-cpu-only
+
+    inputs.hearth.nixosModules.default
   ];
 
   # The disk was installed as zephyrus with 26.11; don't bump.
@@ -267,6 +269,26 @@
 
   # Always-on Hermes Agent gateway + Webapp + OpenAI API server behind Caddy.
   services.hermes-hub.enable = true;
+
+  services.hearth = {
+    enable = true;
+    bind = "127.0.0.1";
+    port = 8443;
+    noTls = true;
+    trustProxy = [
+      "127.0.0.1/32"
+      "::1/128"
+    ];
+    publicUrl = lib.mkIf (
+      config.services.tailscale.tailnetDomain != null
+    ) "https://${config.networking.hostName}.${config.services.tailscale.tailnetDomain}/hearth";
+    openFirewall = false;
+  };
+
+  services.reverse-proxy.routes."/hearth" = {
+    to = "127.0.0.1:8443";
+    strip = true;
+  };
 
   # Remote desktops for others on the GPU (modules/nixos/desktop/remote-desktop).
   services.remote-desktop = {

@@ -119,26 +119,6 @@
         "type": "github"
       }
     },
-    "cue": {
-      "inputs": {
-        "nixpkgs": [
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1797975241,
-        "narHash": "sha256-m1YlywCFkuLURRNwcH+3PlqgdpDLhGTev60ojuTmnS0=",
-        "owner": "mirza-src",
-        "repo": "cue",
-        "rev": "6b11d6d7246f62dde1f99dbbf357523ceed3e58c",
-        "type": "github"
-      },
-      "original": {
-        "owner": "mirza-src",
-        "repo": "cue",
-        "type": "github"
-      }
-    },
     "dank-greeter": {
       "inputs": {
         "dank-qml-common": "dank-qml-common",
@@ -1084,7 +1064,6 @@
         "cachyos-kernel": "cachyos-kernel",
         "cast-helper": "cast-helper",
         "chronicle": "chronicle",
-        "cue": "cue",
         "dank-greeter": "dank-greeter",
         "dank-material-shell": "dank-material-shell",
         "danksearch": "danksearch",
