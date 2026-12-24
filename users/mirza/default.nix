@@ -26,6 +26,7 @@
   programs.kubernetes.enable = true;
   programs.vpn.enable = true;
   programs.toolsets.enable = true; # `tools use <toolset>...`
+  services.hermes-ssh.enable = true; # machine-to-machine SSH for Hermes
   services.home-sync.enable = true;
 
   programs.git = {

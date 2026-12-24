@@ -138,6 +138,9 @@
     role = "fast";
   };
 
+  # Hermes Agent gateway on zephyrus (accessible at https://zephyrus.<tailnet>/hermes).
+  services.hermes-hub.enable = true;
+
   networking.vpn.hs-fulda = {
     enable = true;
     address = [

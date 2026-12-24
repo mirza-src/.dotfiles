@@ -48,6 +48,9 @@
     engine = "llama-cpp";
   };
 
+  # Hermes Agent gateway on macbook-pro (accessible at https://macbook-pro.<tailnet>/hermes).
+  services.hermes-hub.enable = true;
+
   networking.vpn.hs-fulda = {
     enable = true;
     address = [

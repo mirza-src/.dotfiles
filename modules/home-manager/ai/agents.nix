@@ -1,10 +1,11 @@
 # Cross-platform client setup for Hermes Agent on every host
 # (legion, zephyrus, macbook-pro).
 #
-# - Hermes Agent is the sole 24/7 assistant, pointing at the Tailnet LiteLLM
-#   hub (http://legion:4000/v1) with `auto` as default and `local-fast`
-#   for cron jobs (€0 guardrail). Its config.yaml is seeded only when missing
-#   so `hermes model` and manual switching continue to work freely.
+# - Each host runs its own Hermes gateway (services.hermes-hub) pointing at its
+#   local AI backend. The client connects to the local gateway API server
+#   (http://127.0.0.1:8642/v1) for model inference and whisper STT.
+# - The gateway's config.yaml is seeded only when missing so `hermes model`
+#   and manual switching continue to work freely.
 # - Persona docs, memory, and skills live directly in ~/.hermes/ (synced via
 #   services.home-sync). Use Hermes's built-in antigravity-cli / claude-code
 #   skills for delegating coding tasks.
@@ -123,8 +124,8 @@ in
 
     llmBaseUrl = mkOption {
       type = types.str;
-      default = "http://legion:4000/v1";
-      description = "OpenAI-compatible Tailnet LiteLLM hub endpoint.";
+      default = "http://127.0.0.1:8642/v1";
+      description = "OpenAI-compatible local Hermes gateway API server endpoint.";
     };
 
     defaultModel = mkOption {
@@ -191,7 +192,7 @@ in
           enabled = true;
           provider = "openai";
           openai = {
-            base_url = "${lib.removeSuffix "/hermes" cfg.hermesWebappUrl}/whisper/v1";
+            base_url = "http://127.0.0.1:8642/whisper/v1";
             api_key = "local";
             model = "whisper-1";
           };

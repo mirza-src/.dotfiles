@@ -1,11 +1,15 @@
 # Always-on Hermes Agent gateway + Webapp + OpenAI-compatible API server
-# (runs on legion as the tailnet hub).
+# (runs on any machine with Tailscale as a reachable Hermes endpoint).
 #
 # Listens on 127.0.0.1:<port> (Webapp/gateway) and optionally
 # 127.0.0.1:<apiServer.port> (OpenAI-compatible API server) only; Caddy
 # (services.reverse-proxy) exposes them tailnet-only at:
 #   https://<host>.<tailnet>/hermes/      (Webapp + Desktop/mobile WebSocket)
 #   https://<host>.<tailnet>/hermes-api/  (OpenAI-compatible API server)
+#
+# The gateway auto-detects the local AI backend:
+#   - If local-ai.hub is enabled → uses http://127.0.0.1:<hub.port>/v1
+#   - Otherwise → uses http://127.0.0.1:<local-ai.port>/v1
 #
 # Optional auth credentials (basic auth, Nous OAuth, API_SERVER_KEY) live in
 # `environmentFile` (never in the Nix store). When `publicUrl` is set, Hermes
@@ -63,8 +67,23 @@ let
     else
       "";
 
+  # Auto-detect the local AI backend URL:
+  #   - If local-ai.hub is enabled → use the hub's LiteLLM endpoint
+  #   - Otherwise → use the local inference endpoint
+  llmBaseUrl =
+    if config.services.local-ai.enable && config.services.local-ai.hub.enable then
+      "http://127.0.0.1:${toString config.services.local-ai.hub.port}/v1"
+    else if config.services.local-ai.enable then
+      "http://127.0.0.1:${toString config.services.local-ai.port}/v1"
+    else
+      cfg.llmBaseUrl;
+
   hubMasterKey =
-    if config.services.local-ai.enable && config.services.local-ai.hub.masterKey != null then
+    if
+      config.services.local-ai.enable
+      && config.services.local-ai.hub.enable
+      && config.services.local-ai.hub.masterKey != null
+    then
       config.services.local-ai.hub.masterKey
     else
       "local";
@@ -89,7 +108,7 @@ let
       "$cfg_file" \
       ${lib.escapeShellArg (toString cfg.port)} \
       ${lib.escapeShellArg cfg.publicUrl} \
-      ${lib.escapeShellArg cfg.llmBaseUrl} \
+      ${lib.escapeShellArg (toString llmBaseUrl)} \
       ${lib.escapeShellArg cfg.defaultModel} \
       ${lib.escapeShellArg cfg.cronModel} \
       ${lib.escapeShellArg hubMasterKey} \
@@ -255,8 +274,11 @@ in
 
     llmBaseUrl = mkOption {
       type = types.str;
-      default = "http://127.0.0.1:4000/v1";
-      description = "OpenAI-compatible LiteLLM hub base URL.";
+      default = llmBaseUrl;
+      description = ''
+        OpenAI-compatible LLM endpoint. Auto-detected from the local AI backend:
+        uses the LiteLLM hub port if enabled, otherwise the inference endpoint.
+      '';
     };
 
     defaultModel = mkOption {
