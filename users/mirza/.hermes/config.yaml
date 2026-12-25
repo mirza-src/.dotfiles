@@ -1,0 +1,61 @@
+model:
+  provider: smart_router
+  default: auto
+custom_providers:
+- name: Local
+  base_url: http://127.0.0.1:8080/v1
+  api_key: local
+  models:
+    qwen3.6-35b-a3b: {}
+    qwen3.5-9b: {}
+    mlx-community/gemma-4-31B-it-uncensored-heretic-4bit: {}
+  models_discovered: true
+mcp_servers:
+  chronicle:
+    command: chronicle
+    enabled: true
+    args: []
+webapp:
+  enabled: true
+  host: 127.0.0.1
+  port: 9120
+  public_url: ${HERMES_WEBAPP_URL}
+cron:
+  model: qwen3.5-9b
+  model_provider: Local
+_config_version: 61
+stt:
+  enabled: true
+  provider: openai
+  openai:
+    base_url: http://127.0.0.1:8080/v1
+    api_key: local
+    model: whisper-1
+  local:
+    model: base
+plugins:
+  enabled:
+  - hermes-mobile-voice
+  - smart_router_ui
+  disabled: []
+_default_plugins_installed:
+- google
+- hermes-mobile-app-connector
+- qqbot
+- weixin
+smart_router:
+  providers:
+  - name: Antigravity (CLI)
+    base_url: http://127.0.0.1:8089/v1
+    is_local: false
+  - name: OpenRouter
+    base_url: https://openrouter.ai/api/v1
+    api_key_env: OPENROUTER_API_KEY
+    free_only: true
+  - name: Gemini
+    base_url: https://generativelanguage.googleapis.com/v1beta/openai
+    api_key_env: GEMINI_API_KEY
+gateway:
+  multiplex_profiles: true
+auxiliary:
+  free_only: true
