@@ -1,7 +1,7 @@
 # macOS half of services.local-ai (../common/services/local-ai.nix):
-# runs llama-server (Metal) or mlx_lm.server (Apple MLX) and optional LiteLLM
+# runs llama-server (Metal) or mlx_lm.server (Apple MLX)
 # as launchd user agents on 127.0.0.1 behind Tailnet-only Caddy reverse proxies.
-# Logs: /tmp/{llama-models,local-ai-server,litellm}.log.
+# Logs: /tmp/{llama-models,local-ai-server}.log.
 {
   config,
   lib,
@@ -80,10 +80,9 @@ in
 
     services.local-ai = {
       modelDir = lib.mkDefault "${home}/Library/Caches/local-ai/models";
-      hub.environmentFile = lib.mkDefault "${home}/Library/Application Support/litellm/secrets.env";
     };
 
-    launchd.user.agents.llama-models = mkIf (cfg.engine == "llama-cpp") {
+    launchd.user.agents.llama-models = mkIf (cfg.engine == "llama-cpp" || cfg.stt.enable) {
       serviceConfig = {
         ProgramArguments = [ "${cfg.pullCommand}" ];
         RunAtLoad = true;
@@ -97,7 +96,11 @@ in
     };
 
     launchd.user.agents.local-ai-server.serviceConfig = {
-      ProgramArguments = if cfg.engine == "mlx" then mlxServerArgs else llamaServerArgs;
+      ProgramArguments =
+        if cfg.engine == "mlx" then
+          mlxServerArgs
+        else
+          [ "${cfg.mkWaitForModel "local-ai-server" modelPath llamaServerArgs}" ];
       RunAtLoad = true;
       KeepAlive = true;
       ThrottleInterval = 30;
@@ -105,34 +108,38 @@ in
       StandardErrorPath = "/tmp/local-ai-server.log";
     };
 
-    launchd.user.agents.litellm = mkIf cfg.hub.enable {
+    launchd.user.agents.whisper-server = mkIf cfg.stt.enable {
       serviceConfig = {
         ProgramArguments = [
-          "/bin/sh"
-          "-c"
-          ''
-            mkdir -p "$LITELLM_UI_PATH" "$CUSTOM_TIKTOKEN_CACHE_DIR"
-            ${lib.optionalString (cfg.hub.environmentFile != null) ''
-              if [ -f ${lib.escapeShellArg cfg.hub.environmentFile} ]; then
-                set -a
-                . ${lib.escapeShellArg cfg.hub.environmentFile}
-                set +a
-              fi
-            ''}
-            exec ${lib.getExe pkgs.litellm} --host 127.0.0.1 --port ${toString cfg.hub.backendPort} \
-              --config ${toString cfg.hub.configFile}
-          ''
+          "${cfg.mkWaitForModel "whisper-server" cfg.stt.modelPath [
+            "${pkgs.whisper-cpp}/bin/whisper-server"
+            "--host"
+            "127.0.0.1"
+            "--port"
+            (toString cfg.stt.backendPort)
+            "--model"
+            cfg.stt.modelPath
+            "--inference-path"
+            "/v1/audio/transcriptions"
+            "--convert"
+          ]}"
         ];
-        EnvironmentVariables = {
-          PYTHONPATH = builtins.dirOf (toString cfg.hub.autoRouterFile);
-          LITELLM_NON_ROOT = "true";
-          LITELLM_UI_PATH = "${home}/Library/Application Support/litellm/ui";
-          CUSTOM_TIKTOKEN_CACHE_DIR = "${home}/Library/Caches/litellm/tiktoken";
-        };
         RunAtLoad = true;
         KeepAlive = true;
-        StandardOutPath = "/tmp/litellm.log";
-        StandardErrorPath = "/tmp/litellm.log";
+        ThrottleInterval = 30;
+        StandardOutPath = "/tmp/whisper-server.log";
+        StandardErrorPath = "/tmp/whisper-server.log";
+      };
+    };
+
+    launchd.user.agents.local-ai-router = mkIf cfg.router.enable {
+      serviceConfig = {
+        ProgramArguments = [ "${cfg.router.command}" ];
+        RunAtLoad = true;
+        KeepAlive = true;
+        ThrottleInterval = 5;
+        StandardOutPath = "/tmp/local-ai-router.log";
+        StandardErrorPath = "/tmp/local-ai-router.log";
       };
     };
 

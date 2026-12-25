@@ -1,8 +1,8 @@
-# Client side of the Tailnet Hybrid AI setup (LiteLLM hub on legion:4000),
+# Client side of the Tailnet Hybrid AI setup (direct local Tailnet nodes),
 # on Linux and macOS. Configuration only, no scripts.
 #
 #   claude                        Claude Code (work account)
-#   opencode                      OpenCode talking to Tailnet LiteLLM (http://legion:4000/v1)
+#   opencode                      OpenCode talking directly to Tailnet local nodes
 #
 # Workflow: Matt Pocock's skills (flake input mattpocock-skills, in both
 # Claude Code and OpenCode; `nix flake update mattpocock-skills` updates
@@ -78,22 +78,16 @@ in
 
     url = mkOption {
       type = types.str;
-      default = "http://legion:4000";
+      default = "http://127.0.0.1:8080";
       description = ''
-        Tailnet LiteLLM hub endpoint (without /v1).
+        Local loopback OpenAI-compatible router endpoint (without /v1) aggregating all Tailnet nodes.
       '';
     };
 
     apiKey = mkOption {
       type = types.str;
       default = "local";
-      description = "API key / master key for the Tailnet LiteLLM hub (placeholder when auth is disabled).";
-    };
-
-    contextSize = mkOption {
-      type = types.ints.positive;
-      default = 65536;
-      description = "Context window of the local coder model.";
+      description = "API key for the local Tailnet inference node (placeholder when auth is disabled).";
     };
   };
 
@@ -158,32 +152,21 @@ in
         programs.opencode = {
           enable = lib.mkDefault true;
           settings = {
-            model = "tailnet/auto";
-            small_model = "tailnet/local-fast";
-            provider.tailnet = {
-              npm = "@ai-sdk/openai-compatible";
-              name = "Tailnet LiteLLM";
-              options = {
-                baseURL = "${url}/v1";
-                inherit (cfg) apiKey;
-              };
-              models = {
-                auto = mkModel "Auto (Smart Router + Sensitivity Guardrail)" cfg.contextSize 16384;
-                auto-private = mkModel "Auto Private (Local + Paid Cloud Only)" cfg.contextSize 16384;
-                local = mkModel "Local (Smart Router, Tailnet Only)" cfg.contextSize 16384;
-                local-fast = mkModel "Local Fast (Qwen3.5 9B)" 65536 16384;
-                local-balanced = mkModel "Local Balanced (Qwen3.6 35B-A3B)" 131072 16384;
-                local-deep = mkModel "Local Deep (Gemma 4 31B)" 131072 16384;
-                cloud = mkModel "Cloud (Smart Router, Free First)" 131072 16384;
-                cloud-fast = mkModel "Cloud Fast (Free High-TPS)" 131072 16384;
-                cloud-balanced = mkModel "Cloud Balanced (Strong Free Models)" 131072 16384;
-                cloud-deep = mkModel "Cloud Deep (Paid Frontier, Cost-Ordered)" 1000000 32768;
-                # TODO(subscription): re-enable once OpenCode Go is subscribed.
-                # cloud-code = mkModel "Cloud Code (OpenCode Go)" 200000 32768;
-                cloud-neon = mkModel "Cloud Neon (Gemini 4 Neon)" 1048576 65536;
-                cloud-carbon = mkModel "Cloud Carbon (Gemini 4 Carbon)" 1048576 65536;
-                cloud-sonnet = mkModel "Cloud Sonnet (Claude Sonnet 5.6)" 1000000 32768;
-                cloud-opus = mkModel "Cloud Opus (Claude Opus 5.6)" 1000000 32768;
+            model = "local/qwen3.6-35b-a3b";
+            small_model = "local/qwen3.5-9b";
+            provider = {
+              local = {
+                npm = "@ai-sdk/openai-compatible";
+                name = "Local";
+                options = {
+                  baseURL = "${url}/v1";
+                  inherit (cfg) apiKey;
+                };
+                models = {
+                  "qwen3.6-35b-a3b" = mkModel "Qwen3.6 35B-A3B (legion)" 131072 16384;
+                  "qwen3.5-9b" = mkModel "Qwen3.5 9B (zephyrus)" 65536 16384;
+                  "gemma-4-31b" = mkModel "Gemma 4 31B (macbook-pro)" 131072 16384;
+                };
               };
             };
           };

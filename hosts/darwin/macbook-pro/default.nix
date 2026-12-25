@@ -44,8 +44,8 @@
   services.local-ai = {
     enable = true;
     role = "reason";
-    # Switch to engine = "mlx" once mlx_lm.server is installed in your Python env.
-    engine = "llama-cpp";
+    engine = "mlx";
+    stt.enable = true;
   };
 
   # Hermes Agent gateway on macbook-pro (accessible at https://macbook-pro.<tailnet>/hermes).

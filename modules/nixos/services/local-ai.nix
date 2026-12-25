@@ -1,5 +1,5 @@
 # NixOS half of services.local-ai (../common/services/local-ai.nix):
-# runs llama-models, llama-server, and optional LiteLLM hub and whisper-server
+# runs llama-models, llama-server, and optional whisper-server
 # on 127.0.0.1 behind Tailnet-only Caddy reverse proxies.
 {
   config,
@@ -31,7 +31,7 @@ let
   };
 
   whisperPkg =
-    if cfg.gpuAcceleration == "cuda" then
+    if cfg.stt.useGpu && cfg.gpuAcceleration == "cuda" then
       (pkgsCuda.whisper-cpp or pkgs.whisper-cpp)
     else
       pkgs.whisper-cpp;
@@ -50,6 +50,11 @@ in
       default = "cuda";
       description = "llama.cpp GPU acceleration backend.";
     };
+    stt.useGpu = mkOption {
+      type = types.bool;
+      default = true;
+      description = "Whether whisper-server uses GPU acceleration (disable to run CPU-only and save VRAM).";
+    };
   };
 
   config = mkIf cfg.enable {
@@ -67,7 +72,6 @@ in
     services.local-ai = {
       llamaCpp = llamaCppFor.${cfg.gpuAcceleration};
       modelDir = lib.mkDefault "/var/cache/local-ai/models";
-      hub.environmentFile = lib.mkDefault "/var/lib/litellm/secrets.env";
     };
 
     users.users.local-ai = {
@@ -86,8 +90,7 @@ in
 
     networking.firewall.interfaces.tailscale0.allowedTCPPorts = [
       cfg.port
-    ]
-    ++ lib.optional cfg.hub.enable cfg.hub.port;
+    ];
 
     systemd.services.llama-models = {
       description = "Download local-ai models";
@@ -121,8 +124,7 @@ in
       };
       unitConfig.StartLimitIntervalSec = 0;
       serviceConfig = {
-        ExecStartPre = "${pkgs.coreutils}/bin/test -s ${lib.escapeShellArg modelPath}";
-        ExecStart = lib.escapeShellArgs (
+        ExecStart = cfg.mkWaitForModel "llama-server" modelPath (
           [
             "${cfg.llamaCpp}/bin/llama-server"
             "--host"
@@ -158,35 +160,18 @@ in
       };
     };
 
-    systemd.services.litellm = mkIf cfg.hub.enable {
-      description = "LiteLLM unified Tailnet AI hub";
+    systemd.services.local-ai-router = mkIf cfg.router.enable {
+      description = "Local AI aggregating OpenAI-compatible router (127.0.0.1:${toString cfg.router.port})";
       wantedBy = [ "multi-user.target" ];
-      wants = [ "network-online.target" ];
       after = [ "network-online.target" ];
-      environment = {
-        PYTHONPATH = builtins.dirOf (toString cfg.hub.autoRouterFile);
-        LITELLM_NON_ROOT = "true";
-        LITELLM_UI_PATH = "/var/lib/litellm-proxy/ui";
-        CUSTOM_TIKTOKEN_CACHE_DIR = "/var/cache/litellm/tiktoken";
-      };
+      wants = [ "network-online.target" ];
       serviceConfig = {
-        ExecStart = lib.escapeShellArgs [
-          (lib.getExe pkgs.litellm)
-          "--host"
-          "127.0.0.1"
-          "--port"
-          (toString cfg.hub.backendPort)
-          "--config"
-          (toString cfg.hub.configFile)
-        ];
+        Type = "simple";
+        ExecStart = "${cfg.router.command}";
         Restart = "on-failure";
         RestartSec = "5s";
-        DynamicUser = true;
-        StateDirectory = "litellm-proxy";
-        CacheDirectory = "litellm";
-        EnvironmentFile = mkIf (cfg.hub.environmentFile != null) [
-          "-${cfg.hub.environmentFile}"
-        ];
+        User = "local-ai";
+        Group = "local-ai";
       };
     };
 
@@ -198,26 +183,28 @@ in
         "network-online.target"
         "llama-models.service"
       ];
-      environment = lib.optionalAttrs (cfg.gpuAcceleration == "cuda") {
+      environment = lib.optionalAttrs (cfg.stt.useGpu && cfg.gpuAcceleration == "cuda") {
         LD_LIBRARY_PATH = "/run/opengl-driver/lib";
       };
       unitConfig.StartLimitIntervalSec = 0;
       serviceConfig = {
         RuntimeDirectory = "whisper-server";
         WorkingDirectory = "/run/whisper-server";
-        ExecStartPre = "${pkgs.coreutils}/bin/test -s ${lib.escapeShellArg cfg.stt.modelPath}";
-        ExecStart = lib.escapeShellArgs [
-          "${whisperPkg}/bin/whisper-server"
-          "--host"
-          "127.0.0.1"
-          "--port"
-          (toString cfg.stt.backendPort)
-          "--model"
-          cfg.stt.modelPath
-          "--inference-path"
-          "/v1/audio/transcriptions"
-          "--convert"
-        ];
+        ExecStart = cfg.mkWaitForModel "whisper-server" cfg.stt.modelPath (
+          [
+            "${whisperPkg}/bin/whisper-server"
+            "--host"
+            "127.0.0.1"
+            "--port"
+            (toString cfg.stt.backendPort)
+            "--model"
+            cfg.stt.modelPath
+            "--inference-path"
+            "/v1/audio/transcriptions"
+            "--convert"
+          ]
+          ++ lib.optional (!cfg.stt.useGpu) "--no-gpu"
+        );
         Restart = "on-failure";
         RestartSec = "30s";
         User = "local-ai";

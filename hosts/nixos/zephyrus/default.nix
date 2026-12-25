@@ -136,6 +136,11 @@
   services.local-ai = {
     enable = true;
     role = "fast";
+    stt = {
+      enable = true;
+      modelFile = "ggml-base.bin";
+      useGpu = false; # keep all 12 GB VRAM free for Qwen3.5-9B + KV cache
+    };
   };
 
   # Hermes Agent gateway on zephyrus (accessible at https://zephyrus.<tailnet>/hermes).

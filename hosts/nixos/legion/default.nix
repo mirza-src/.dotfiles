@@ -259,11 +259,10 @@
       ];
     };
   };
-  # Tailnet AI hub: local-balanced (RTX 4080 + 64GB RAM MoE offload) + LiteLLM (:4000) + Whisper STT (/whisper).
+  # Tailnet AI node: local-balanced (RTX 4080 + 64GB RAM MoE offload) + Whisper STT (/whisper).
   services.local-ai = {
     enable = true;
     role = "coder";
-    hub.enable = true;
     stt.enable = true;
   };
 
@@ -321,6 +320,6 @@
     }
   '';
 
-  # hs-fulda-vpn stays on zephyrus: one WireGuard address/key can't be up on
+  # networking.vpn.hs-fulda stays on zephyrus: one WireGuard address/key can't be up on
   # two machines at once.
 }
