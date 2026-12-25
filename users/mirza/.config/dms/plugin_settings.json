@@ -1,4 +1,8 @@
 {
+  "aiOverviewControl": {
+    "providerSelection": "claude,copilot,antigravity",
+    "pillProviders": "claude,copilot"
+  },
   "dankKDEConnect": {
     "selectedDeviceId": "0ccdddb9f29f4f2c87099d924b14014f"
   },
