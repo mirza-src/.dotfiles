@@ -15,7 +15,7 @@ writeShellApplication {
   ];
   text = builtins.readFile ./ai-secrets-sync.sh;
   meta = {
-    description = "Sync LiteLLM and Hermes Agent runtime secrets from Bitwarden";
+    description = "Sync Hermes Agent runtime secrets from Bitwarden";
     mainProgram = "ai-secrets-sync";
     platforms = lib.platforms.unix;
   };
