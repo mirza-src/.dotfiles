@@ -71,6 +71,11 @@ in
         enable = lib.mkDefault true;
         createDirectories = lib.mkDefault true;
       };
+
+      # Always back up conflicting regular files (overwriting any previous
+      # `.backup`) instead of aborting activation.
+      home.backupFileExtension = lib.mkDefault "backup";
+      home.overwriteBackup = lib.mkDefault true;
     })
   ];
 }

@@ -240,7 +240,7 @@ let
       api() {
         local method=$1 path=$2
         shift 2
-        curl -fsS -m 10 -X "$method" -H "X-API-Key: $apikey" "http://${syncthingGui}/rest/$path" "$@"
+        curl -fsS -m 10 -X "$method" -K - "http://${syncthingGui}/rest/$path" "$@" <<<"header = \"X-API-Key: $apikey\""
       }
 
       apply() {
@@ -277,10 +277,15 @@ let
           fi
         done
         [ -n "$apikey" ] || die "no Syncthing config yet"
+        local ready=0
         for _ in {1..30}; do
-          api GET system/ping >/dev/null 2>&1 && break
+          if api GET system/ping >/dev/null 2>&1; then
+            ready=1
+            break
+          fi
           sleep 2
         done
+        ((ready)) || die "Syncthing API did not become ready at http://${syncthingGui}"
         local me current want have need
         me=$(api GET system/status | jq -r .myID)
         current=$(api GET config/folders)
@@ -450,8 +455,8 @@ in
           ];
         };
 
-        # Hermes Agent memories, skills, and sessions; keep credentials, logs,
-        # caches, and live lock/PID files local to each machine.
+        # Hermes Agent memories and skills; keep credentials, logs, caches,
+        # live SQLite databases, and lock/PID files local to each machine.
         hermes = {
           path = ".hermes";
           gitIgnored = false;
@@ -459,8 +464,17 @@ in
             "/.env"
             "/cache"
             "/logs"
-            "/*.lock"
-            "/*.pid"
+            "*.lock"
+            "*.pid"
+            "*.db"
+            "*.db-wal"
+            "*.db-shm"
+            "*.db-journal"
+            "*.db.retired-wal-*"
+            "gateway_state.json"
+            "*.heartbeat"
+            "ticker_heartbeat"
+            "ticker_last_success"
             "/SOUL.md"
             "/USER.md"
             "/VOICE_GUIDE.md"

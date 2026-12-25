@@ -26,8 +26,8 @@
   programs.kubernetes.enable = true;
   programs.vpn.enable = true;
   programs.toolsets.enable = true; # `tools use <toolset>...`
-  services.hermes-ssh.enable = true; # machine-to-machine SSH for Hermes
-  services.home-sync.enable = true;
+  services.hermes-ssh.enable = false; # machine-to-machine SSH for Hermes
+  services.home-sync.enable = false; # disabled while revisiting Syncthing ignores
 
   programs.git = {
     enable = true;
