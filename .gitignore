@@ -15,3 +15,6 @@ devenv.local.nix
 # nix build
 result
 result-*
+
+# hermes-agent
+config.yaml.lock

@@ -5,10 +5,10 @@
 #   http://127.0.0.1:<apiServer.port>/ OpenAI-compatible API server
 #
 # Caddy routes are added to services.reverse-proxy for Tailnet exposure.
-# Auto-detects the local AI backend (LiteLLM hub or inference endpoint).
+# Model routing and providers are configured in `~/.hermes/config.yaml`
+# (defaulting to `smart_router` when `model.provider` is unset).
 {
   config,
-  inputs,
   lib,
   pkgs,
   ...
@@ -24,56 +24,6 @@ let
   home = "/Users/${config.system.primaryUser}";
   hermesHome = "${home}/.hermes";
 
-  # Work around NousResearch/hermes-agent's nix/pm-packages.nix unconditionally
-  # patching patchelf for a 0.19.2 regression.
-  hermesPmPackages =
-    let
-      patchelfSafe =
-        if pkgs.stdenv.hostPlatform.isLinux && lib.versionOlder pkgs.patchelf.version "0.19" then
-          pkgs.patchelf // { overrideAttrs = _: pkgs.patchelf; }
-        else
-          pkgs.patchelf;
-    in
-    lib.filterAttrs (_: lib.isDerivation) (
-      pkgs.callPackage "${inputs.hermes-agent}/nix/pm-packages.nix" {
-        patchelf = patchelfSafe;
-      }
-    );
-
-  # Work around NousResearch/hermes-agent's nix/pnpm-deps-hash matching Linux
-  # while fetchPnpmDeps on aarch64-darwin produces a different hash, and pass
-  # the bundled wheel version so plugin `requires_hermes` gates work.
-  hermesPkg =
-    inputs.hermes-agent.packages.${pkgs.stdenv.hostPlatform.system}.default.override
-      (prev: {
-        version = "1.0.6";
-        pmPackages = hermesPmPackages;
-        callPackage =
-          fn: args:
-          let
-            realFetchPnpmDeps = prev.callPackage ({ fetchPnpmDeps }: fetchPnpmDeps) { };
-            wrappedFetchPnpmDeps =
-              pnpmArgs:
-              realFetchPnpmDeps (
-                if
-                  (pnpmArgs.pname or "") == "hermes-agent"
-                  && (pnpmArgs.hash or "") == "sha256-kY6Z5MxqrLBwlTFSdiA9gZ/HkaIBtPbsV5JJJLXBgAM="
-                then
-                  pnpmArgs // { hash = "sha256-6J+Tag4XzdXUjmBY8ygQQmidTLYntgLZbpq0AwRJzfI="; }
-                else
-                  pnpmArgs
-              );
-          in
-          prev.callPackage fn (
-            args
-            // lib.optionalAttrs (
-              pkgs.stdenv.hostPlatform.isDarwin
-              && (builtins.isPath fn || builtins.isString fn)
-              && baseNameOf (toString fn) == "lib.nix"
-            ) { fetchPnpmDeps = wrappedFetchPnpmDeps; }
-          );
-      });
-
   whisperSttBaseUrl =
     if cfg.publicUrl != "" then
       "${lib.removeSuffix "/hermes" cfg.publicUrl}/whisper/v1"
@@ -85,25 +35,6 @@ let
       "https://${config.networking.hostName}.${config.services.tailscale.tailnetDomain}/hermes"
     else
       "";
-
-  # Auto-detect the local AI backend URL
-  llmBaseUrl =
-    if config.services.local-ai.enable && config.services.local-ai.hub.enable then
-      "http://127.0.0.1:${toString config.services.local-ai.hub.port}/v1"
-    else if config.services.local-ai.enable then
-      "http://127.0.0.1:${toString config.services.local-ai.port}/v1"
-    else
-      cfg.llmBaseUrl;
-
-  hubMasterKey =
-    if
-      config.services.local-ai.enable
-      && config.services.local-ai.hub.enable
-      && config.services.local-ai.hub.masterKey != null
-    then
-      config.services.local-ai.hub.masterKey
-    else
-      "local";
 
   # Generate config.yaml at launch (launchd can't do ExecStartPre easily)
   configGenScript = pkgs.writeShellScript "hermes-gateway-config-gen" ''
@@ -125,78 +56,120 @@ let
       "$cfg_file" \
       ${lib.escapeShellArg (toString cfg.port)} \
       ${lib.escapeShellArg cfg.publicUrl} \
-      ${lib.escapeShellArg cfg.llmBaseUrl} \
       ${lib.escapeShellArg cfg.defaultModel} \
       ${lib.escapeShellArg cfg.cronModel} \
-      ${lib.escapeShellArg hubMasterKey} \
       ${lib.escapeShellArg (builtins.toJSON cfg.allowedTelegramUsers)} \
       ${lib.escapeShellArg whisperSttBaseUrl} <<'PY'
-    import json, os, sys, yaml
+    import copy
+    import json
+    import os
+    import sys
+    import tempfile
+    import yaml
 
     (
-        cfg_path, port_str, public_url, llm_base_url,
-        default_model, cron_model, hub_api_key,
-        allowed_users_json, whisper_base_url,
-    ) = sys.argv[1:10]
+        cfg_path,
+        port_str,
+        public_url,
+        default_model,
+        cron_model,
+        allowed_users_json,
+        whisper_base_url,
+    ) = sys.argv[1:8]
     allowed_users = json.loads(allowed_users_json)
 
+    cfg_exists = os.path.exists(cfg_path)
     data = {}
-    if os.path.exists(cfg_path):
+    if cfg_exists:
         with open(cfg_path, "r", encoding="utf-8") as f:
             loaded = yaml.safe_load(f)
             if isinstance(loaded, dict):
                 data = loaded
+    original_data = copy.deepcopy(data)
 
-    webapp = data.get("webapp") or {}
+    webapp = data.get("webapp")
+    if not isinstance(webapp, dict):
+        webapp = {}
     webapp["enabled"] = True
     webapp["host"] = "127.0.0.1"
     webapp["port"] = int(port_str)
-    if public_url:
+    if public_url and not webapp.get("public_url"):
         webapp["public_url"] = public_url
     data["webapp"] = webapp
 
-    model = data.get("model") or {}
-    model["provider"] = "custom"
-    model["base_url"] = llm_base_url
-    model["default"] = default_model
-    if model.get("api_key") in (None, "", "local"):
-        model["api_key"] = hub_api_key
+    model = data.get("model")
+    if not isinstance(model, dict):
+        model = {}
+    model.setdefault("provider", "smart_router")
+    model.setdefault("default", default_model)
+    if model.get("provider") == "smart_router":
+        model.pop("base_url", None)
+        model.pop("api_key", None)
     data["model"] = model
 
-    cron = data.get("cron") or {}
-    cron["model"] = cron_model
+    cron = data.get("cron")
+    if not isinstance(cron, dict):
+        cron = {}
+    if cron.get("model") in (None, ""):
+        cron["model"] = cron_model
     data["cron"] = cron
 
-    stt = data.get("stt") or {}
+    stt = data.get("stt")
+    if not isinstance(stt, dict):
+        stt = {}
     stt.setdefault("enabled", True)
     stt.setdefault("provider", "openai")
-    stt_openai = stt.get("openai") or {}
+    stt_openai = stt.get("openai")
+    if not isinstance(stt_openai, dict):
+        stt_openai = {}
     stt_openai.setdefault("base_url", whisper_base_url)
     stt_openai.setdefault("api_key", "local")
     stt_openai.setdefault("model", "whisper-1")
     stt["openai"] = stt_openai
-    stt.setdefault("local", {}).setdefault("model", "base")
+    stt_local = stt.get("local")
+    if not isinstance(stt_local, dict):
+        stt_local = {}
+    stt_local.setdefault("model", "base")
+    stt["local"] = stt_local
     data["stt"] = stt
 
-    plugins_cfg = data.get("plugins") or {}
-    enabled = plugins_cfg.get("enabled") or []
-    if "hermes-mobile-voice" not in enabled:
-        enabled.append("hermes-mobile-voice")
-    plugins_cfg["enabled"] = enabled
+    plugins_cfg = data.get("plugins")
+    if not isinstance(plugins_cfg, dict):
+        plugins_cfg = {}
+    enabled_plugins = plugins_cfg.get("enabled")
+    if not isinstance(enabled_plugins, list):
+        enabled_plugins = []
+    for plugin_name in ("hermes-mobile-voice", "smart_router_ui"):
+        if plugin_name not in enabled_plugins:
+            enabled_plugins.append(plugin_name)
+    if "agy-delegate" in enabled_plugins:
+        enabled_plugins.remove("agy-delegate")
+    plugins_cfg["enabled"] = enabled_plugins
     data["plugins"] = plugins_cfg
 
     if allowed_users:
-        platforms = data.get("platforms") or {}
-        telegram = platforms.get("telegram") or {}
+        platforms = data.get("platforms")
+        if not isinstance(platforms, dict):
+            platforms = {}
+        telegram = platforms.get("telegram")
+        if not isinstance(telegram, dict):
+            telegram = {}
         telegram["allowed_users"] = allowed_users
         platforms["telegram"] = telegram
         data["platforms"] = platforms
 
-    tmp_path = cfg_path + ".tmp"
-    with open(tmp_path, "w", encoding="utf-8") as f:
-        yaml.safe_dump(data, f, sort_keys=False)
-    os.chmod(tmp_path, 0o600)
-    os.replace(tmp_path, cfg_path)
+    if not cfg_exists or data != original_data:
+        target_path = os.path.realpath(cfg_path)
+        with tempfile.NamedTemporaryFile(
+            dir=os.path.dirname(target_path),
+            delete=False,
+            mode="w",
+            encoding="utf-8",
+        ) as f:
+            tmp_path = f.name
+            yaml.safe_dump(data, f, sort_keys=False)
+        os.chmod(tmp_path, 0o600)
+        os.replace(tmp_path, target_path)
     PY
   '';
 
@@ -204,7 +177,7 @@ let
   gatewayWrapper = pkgs.writeShellScript "hermes-gateway-launch" ''
     set -euo pipefail
     ${configGenScript}
-    exec ${hermesPkg}/bin/hermes gateway run --replace
+    exec ${pkgs.hermes-agent}/bin/hermes gateway run --replace
   '';
 in
 {
@@ -247,15 +220,6 @@ in
       description = "External URL where Caddy serves the Hermes Webapp (empty for loopback-only).";
     };
 
-    llmBaseUrl = mkOption {
-      type = types.str;
-      default = llmBaseUrl;
-      description = ''
-        OpenAI-compatible LLM endpoint. Auto-detected from the local AI backend:
-        uses the LiteLLM hub port if enabled, otherwise the inference endpoint.
-      '';
-    };
-
     defaultModel = mkOption {
       type = types.str;
       default = "auto";
@@ -264,8 +228,8 @@ in
 
     cronModel = mkOption {
       type = types.str;
-      default = "local-fast";
-      description = "Model used for scheduled cron jobs and heartbeats.";
+      default = "qwen3.5-9b";
+      description = "Default model used for scheduled cron jobs when unset in config.yaml.";
     };
 
     allowedTelegramUsers = mkOption {
@@ -276,19 +240,6 @@ in
   };
 
   config = mkIf cfg.enable {
-    # Ensure state directory exists
-    launchd.user.agents.hermes-gateway-preinit = {
-      serviceConfig = {
-        ProgramArguments = [
-          "${pkgs.coreutils}/bin/mkdir"
-          "-p"
-          cfg.stateDir
-        ];
-        RunAtLoad = true;
-        KeepAlive.SuccessfulExit = false;
-      };
-    };
-
     # Hermes gateway as a user launchd agent
     launchd.user.agents.hermes-gateway = {
       serviceConfig = {
@@ -296,6 +247,9 @@ in
         EnvironmentVariables = {
           HERMES_HOME = cfg.hermesHome;
           HERMES_DASHBOARD_SESSION_TOKEN = "file:${cfg.stateDir}/session-token";
+        }
+        // lib.optionalAttrs (cfg.publicUrl != "") {
+          HERMES_WEBAPP_URL = cfg.publicUrl;
         }
         // lib.optionalAttrs cfg.apiServer.enable {
           API_SERVER_ENABLED = "true";
@@ -308,8 +262,8 @@ in
         RunAtLoad = true;
         KeepAlive = true;
         ThrottleInterval = 10;
-        StandardOutPath = "/tmp/hermes-gateway.log";
-        StandardErrorPath = "/tmp/hermes-gateway.log";
+        StandardOutPath = "${home}/Library/Logs/hermes-gateway.log";
+        StandardErrorPath = "${home}/Library/Logs/hermes-gateway.log";
       };
     };
 

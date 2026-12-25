@@ -1,0 +1,473 @@
+diff --git a/hermes_cli/config.py b/hermes_cli/config.py
+index 22eb037..0d4d7ae 100644
+--- a/hermes_cli/config.py
++++ b/hermes_cli/config.py
+@@ -923,6 +923,7 @@ def get_missing_skill_config_vars() -> list[dict[str, Any]]:
+ # defaults are accepted automatically. These optional/legacy roots are valid on disk but
+ # intentionally absent from DEFAULT_CONFIG (omitted when unused / alternate schema forms).
+ _EXTRA_KNOWN_ROOT_KEYS = {
++    "include",           # base config file path(s) merged underneath this file
+     "custom_providers",  # legacy list form; modern equivalent is providers: {}
+     "fallback_model",    # optional single dict or chain list; omitted when disabled
+     "mcp_servers",       # MCP server definitions written by setup/tools flows
+@@ -1868,7 +1869,10 @@ def _load_config_cache_sig(config_path: Path, *, ignore_user: bool = False) -> t
+         return None, (0, 0, 0, 0, "", *managed_sig)
+     if user_sig is None and managed_sig == (0, 0, 0, 0, ""):
+         return None, None
+-    return user_sig, (*(user_sig or (0, 0, 0, 0, "")), *managed_sig)
++    from hermes_cli.config_backend import config_cache_version_or_none
++    from hermes_cli.config_includes import get_include_deps
++    inc_sig = tuple(config_cache_version_or_none(p) for p in get_include_deps(config_path))
++    return user_sig, (*(user_sig or (0, 0, 0, 0, "")), *managed_sig, inc_sig)
+ 
+ 
+ def _last_known_good_fallback(config_path: Path, path_key: str, cache_sig, exc: Exception) -> Optional[dict[str, Any]]:
+@@ -1888,9 +1892,11 @@ def _last_known_good_fallback(config_path: Path, path_key: str, cache_sig, exc:
+         # It holds the raw file (``${VAR}`` templates intact), so it goes through the same
+         # canonicalize -> expand -> managed-overlay pipeline as a normal load.
+         from hermes_cli.config_backups import load_newest_good_backup
++        from hermes_cli.config_includes import apply_config_includes
+         from hermes_cli.moa_config import apply_user_moa_presets
+         raw_good = load_newest_good_backup(config_path)
+         if raw_good:  # a good copy that held no settings (``{}``) held no rules either (#165098)
++            raw_good, _ = apply_config_includes(raw_good, config_path)
+             raw_good["agent"] = section_mapping(raw_good, "agent")  # before the merge, as in a load (#144067)
+             merged_good = _deep_merge(copy.deepcopy(DEFAULT_CONFIG), raw_good)
+             apply_user_moa_presets(merged_good, raw_good)
+@@ -2001,6 +2007,9 @@ def _load_config_impl(
+                 if cache_sig is not None and backup:
+                     _LOAD_CONFIG_CACHE[path_key] = (*cache_sig, fb, {})
+                 return copy.deepcopy(fb) if want_deepcopy else fb
++            from hermes_cli.config_includes import get_include_deps
++            if get_include_deps(target_path) and cache_sig is not None:
++                _, cache_sig = _load_config_cache_sig(target_path, ignore_user=ignored)
+         normalized = _canonicalize_config(config)
+         expanded, managed_config = _merge_managed_overlay(_expand_env_vars(normalized))
+         has_user = bool(user_sig is not None and user_config)
+@@ -2110,13 +2119,39 @@ def save_config(
+             config = rebase_for_save(config, _raw_for_paths, merge_existing, edit_base)
+             normalized = current_normalized = _canonicalize_config(config)
+             canonical_raw = _canonicalize_config(_raw_for_paths) if _raw_for_paths else {}
++            from hermes_cli.config_includes import INCLUDE_KEY, load_included_base
++            has_include = isinstance(_raw_for_paths, dict) and INCLUDE_KEY in _raw_for_paths
++            canonical_base: dict[str, Any] = {}
++            if has_include:
++                if INCLUDE_KEY not in normalized:
++                    normalized[INCLUDE_KEY] = copy.deepcopy(_raw_for_paths[INCLUDE_KEY])
++                included_base, _ = load_included_base(_raw_for_paths, config_path)
++                canonical_base = _canonicalize_config(included_base) if included_base else {}
+             if _raw_for_paths:
++                env_template_source = (
++                    _deep_merge(copy.deepcopy(canonical_base), canonical_raw)
++                    if has_include and canonical_base
++                    else canonical_raw
++                )
+                 normalized = _preserve_env_ref_templates(
+-                    normalized, canonical_raw, _LAST_EXPANDED_CONFIG_BY_PATH.get(str(config_path)))
++                    normalized, env_template_source, _LAST_EXPANDED_CONFIG_BY_PATH.get(str(config_path)))
+ 
+             if strip_defaults:
+                 effective_preserve_keys = _explicit_config_paths(_raw_for_paths) | set(preserve_keys or ())
+-                normalized = _strip_default_values(normalized, DEFAULT_CONFIG, preserve_keys=effective_preserve_keys)
++                if has_include:
++                    effective_preserve_keys |= {(INCLUDE_KEY,)}
++                    strip_defaults_ref = _deep_merge(copy.deepcopy(DEFAULT_CONFIG), canonical_base)
++                else:
++                    strip_defaults_ref = DEFAULT_CONFIG
++                normalized = _strip_default_values(normalized, strip_defaults_ref, preserve_keys=effective_preserve_keys)
++                if (
++                    has_include
++                    and "_config_version" not in _raw_for_paths
++                    and "_config_version" in canonical_base
++                    and normalized.get("_config_version") == canonical_base.get("_config_version")
++                    and ("_config_version",) not in (preserve_keys or ())
++                ):
++                    normalized.pop("_config_version", None)
+ 
+             _refuse_empty_read_overwrite(config_path, source_config, canonical_raw, normalized)
+             note_first_stamp(config_path.parent, _raw_for_paths, normalized, preserve_keys=preserve_keys)
+diff --git a/hermes_cli/config_effective.py b/hermes_cli/config_effective.py
+index 7ed9b21..5aa99cf 100644
+--- a/hermes_cli/config_effective.py
++++ b/hermes_cli/config_effective.py
+@@ -205,6 +205,13 @@ def load_user_config_effective(config_path: Optional[Path] = None, *, fail_close
+                 raise TypeError("config.yaml root is not a mapping")
+             root_is_mapping = True
+ 
++        from hermes_cli.config_includes import apply_config_includes, set_include_deps
++
++        raw, inc_deps = apply_config_includes(raw, config_path)
++        set_include_deps(config_path, inc_deps)
++        if inc_deps and cache_sig is not None:
++            _, cache_sig = _config._load_config_cache_sig(config_path)
++
+         env_snapshot = _config._env_ref_snapshot(raw)
+         managed = managed_scope.load_managed_config()
+         if managed:
+diff --git a/hermes_cli/config_includes.py b/hermes_cli/config_includes.py
+new file mode 100644
+index 0000000..ee5d4d3
+--- /dev/null
++++ b/hermes_cli/config_includes.py
+@@ -0,0 +1,183 @@
++"""Composable ``include:`` support for Hermes ``config.yaml`` files.
++
++Allows a profile's ``config.yaml`` (e.g. ``~/.hermes/profiles/<name>/config.yaml``)
++to inherit from one or more base config files (e.g. ``include: ../../config.yaml``)
++while storing only profile-specific overrides locally.
++"""
++
++from __future__ import annotations
++
++import logging
++import os
++import threading
++from pathlib import Path
++from typing import Any
++
++logger = logging.getLogger(__name__)
++
++INCLUDE_KEY = "include"
++
++# Maps str(config_path) -> tuple of resolved included Path objects (transitively),
++# used by cache-signature helpers to invalidate caches whenever an included base changes.
++_INCLUDE_LOCK = threading.Lock()
++_INCLUDE_DEPS_BY_PATH: dict[str, tuple[Path, ...]] = {}
++
++
++def get_include_deps(config_path: Path) -> tuple[Path, ...]:
++    """Return the recorded included file paths for *config_path*."""
++    with _INCLUDE_LOCK:
++        return _INCLUDE_DEPS_BY_PATH.get(str(config_path), ())
++
++
++def set_include_deps(config_path: Path, deps: tuple[Path, ...]) -> None:
++    """Record (or clear when empty) the included file paths for *config_path*."""
++    key = str(config_path)
++    with _INCLUDE_LOCK:
++        if deps:
++            _INCLUDE_DEPS_BY_PATH[key] = tuple(deps)
++        else:
++            _INCLUDE_DEPS_BY_PATH.pop(key, None)
++
++
++def resolve_include_paths(raw: Any, config_path: Path) -> tuple[Path, ...]:
++    """Resolve ``include`` path(s) from *raw* relative to ``config_path.parent``.
++
++    Accepts either a single string path or a list/tuple of string paths.
++    Expands ``~`` and normalizes ``..`` without dereferencing symlinks so
++    symlinked base configs (e.g. Nix / Home Manager) stay tracked by their
++    logical path and invalidate caches when the symlink target changes.
++    """
++    if not isinstance(raw, dict) or INCLUDE_KEY not in raw:
++        return ()
++    value = raw.get(INCLUDE_KEY)
++    if value is None:
++        return ()
++    if isinstance(value, str):
++        items: list[Any] = [value]
++    elif isinstance(value, (list, tuple)):
++        items = list(value)
++    else:
++        logger.warning(
++            "Ignoring invalid '%s' value in %s (expected string or list, got %s)",
++            INCLUDE_KEY,
++            config_path,
++            type(value).__name__,
++        )
++        return ()
++
++    resolved: list[Path] = []
++    base_dir = config_path.parent
++    for item in items:
++        if not isinstance(item, str):
++            logger.warning(
++                "Ignoring non-string '%s' entry %r in %s",
++                INCLUDE_KEY,
++                item,
++                config_path,
++            )
++            continue
++        stripped = item.strip()
++        if not stripped:
++            continue
++        candidate = Path(stripped).expanduser()
++        if not candidate.is_absolute():
++            candidate = base_dir / candidate
++        resolved.append(Path(os.path.abspath(candidate)))
++    return tuple(resolved)
++
++
++def _canonical_cycle_key(path: Path) -> str:
++    try:
++        return os.path.realpath(path)
++    except OSError:
++        return os.path.abspath(path)
++
++
++def load_included_base(
++    raw: Any,
++    config_path: Path,
++    *,
++    _seen: frozenset[str] = frozenset(),
++) -> tuple[dict[str, Any], tuple[Path, ...]]:
++    """Recursively load and deep-merge all files referenced by ``include`` in *raw*.
++
++    Later includes override earlier ones. Cycles and missing/unreadable/non-mapping
++    includes are warned and skipped rather than crashing. ``INCLUDE_KEY`` is stripped
++    from the returned base mapping.
++    """
++    if not isinstance(raw, dict) or INCLUDE_KEY not in raw:
++        return {}, ()
++
++    inc_paths = resolve_include_paths(raw, config_path)
++    if not inc_paths:
++        return {}, ()
++
++    from hermes_cli.config import _deep_merge
++    from hermes_cli.config_backend import read_config_doc
++
++    seen = _seen | {_canonical_cycle_key(config_path)}
++    merged_base: dict[str, Any] = {}
++    all_deps: list[Path] = []
++    seen_deps: set[Path] = set()
++
++    def _add_dep(p: Path) -> None:
++        if p not in seen_deps:
++            seen_deps.add(p)
++            all_deps.append(p)
++
++    for inc_path in inc_paths:
++        cycle_key = _canonical_cycle_key(inc_path)
++        if cycle_key in seen:
++            logger.warning(
++                "Skipping cyclic config include %s referenced from %s",
++                inc_path,
++                config_path,
++            )
++            continue
++        _add_dep(inc_path)
++        try:
++            doc = read_config_doc(inc_path)
++        except Exception as exc:
++            logger.warning(
++                "Skipping unreadable config include %s referenced from %s: %s",
++                inc_path,
++                config_path,
++                exc,
++            )
++            continue
++        if doc is None:
++            continue
++        if not isinstance(doc, dict):
++            logger.warning(
++                "Skipping non-mapping config include %s referenced from %s (got %s)",
++                inc_path,
++                config_path,
++                type(doc).__name__,
++            )
++            continue
++
++        nested_base, nested_deps = load_included_base(doc, inc_path, _seen=seen)
++        for dep in nested_deps:
++            _add_dep(dep)
++
++        doc_without_include = {k: v for k, v in doc.items() if k != INCLUDE_KEY}
++        effective_inc = _deep_merge(nested_base, doc_without_include) if nested_base else doc_without_include
++        merged_base = _deep_merge(merged_base, effective_inc) if merged_base else effective_inc
++
++    return merged_base, tuple(all_deps)
++
++
++def apply_config_includes(raw: Any, config_path: Path) -> tuple[dict[str, Any], tuple[Path, ...]]:
++    """Merge any ``include`` base files underneath *raw* and strip ``include``.
++
++    Fast-paths without copying when ``INCLUDE_KEY`` is absent from *raw*.
++    """
++    if not isinstance(raw, dict) or INCLUDE_KEY not in raw:
++        return (raw if isinstance(raw, dict) else {}), ()
++
++    from hermes_cli.config import _deep_merge
++
++    base, inc_paths = load_included_base(raw, config_path)
++    child = {k: v for k, v in raw.items() if k != INCLUDE_KEY}
++    merged = _deep_merge(base, child) if base else child
++    return merged, inc_paths
+diff --git a/hermes_cli/config_store.py b/hermes_cli/config_store.py
+index 0487c8f..d1fea82 100644
+--- a/hermes_cli/config_store.py
++++ b/hermes_cli/config_store.py
+@@ -72,6 +72,7 @@ def _merge_user_config_into(
+ ) -> tuple[dict[str, Any], dict[str, Any]]:
+     from hermes_cli import config as _config
+     from hermes_cli.config_backend import read_config_doc
++    from hermes_cli.config_includes import apply_config_includes, set_include_deps
+     from hermes_cli.config_read_errors import _CONFIG_PARSE_FAILURES, section_mapping
+     from hermes_cli.moa_config import apply_user_moa_presets
+ 
+@@ -79,6 +80,8 @@ def _merge_user_config_into(
+     if loaded_doc is not None and not isinstance(loaded_doc, dict):
+         raise TypeError(f"top-level YAML must be a mapping, got {type(loaded_doc).__name__}")
+     user_config = loaded_doc or {}
++    user_config, inc_deps = apply_config_includes(user_config, target_path)
++    set_include_deps(target_path, inc_deps)
+     _CONFIG_PARSE_FAILURES.pop(path_key, None)
+     if "agent" in user_config or "max_turns" in user_config:  # non-mapping `agent:` -> defaults (#144067)
+         agent_user = user_config["agent"] = section_mapping(user_config, "agent")
+@@ -101,7 +104,7 @@ def _evict_caches(path_key: Optional[str], *, keep_lkg: bool = False) -> None:
+     ``_LAST_GOOD_USER_RAW`` (in-process last-known-good fallback).
+     """
+     from hermes_cli import config as _config
+-    from hermes_cli import config_effective, config_read_errors, config_strict_read, managed_scope
++    from hermes_cli import config_effective, config_includes, config_read_errors, config_strict_read, managed_scope
+ 
+     caches: tuple[dict[str, Any], ...] = (
+         _config._RAW_CONFIG_CACHE,
+@@ -112,7 +115,7 @@ def _evict_caches(path_key: Optional[str], *, keep_lkg: bool = False) -> None:
+         config_read_errors._CONFIG_PARSE_FAILURES,
+     )
+     if not keep_lkg:
+-        caches = (*caches, _config._LAST_EXPANDED_CONFIG_BY_PATH, config_effective._LAST_GOOD_USER_RAW)
++        caches = (*caches, _config._LAST_EXPANDED_CONFIG_BY_PATH, config_effective._LAST_GOOD_USER_RAW, config_includes._INCLUDE_DEPS_BY_PATH)
+     with _config._CONFIG_LOCK:
+         if path_key is None:
+             for cache in caches:
+diff --git a/hermes_cli/config_version_stamp.py b/hermes_cli/config_version_stamp.py
+index 0c0c61a..08f666b 100644
+--- a/hermes_cli/config_version_stamp.py
++++ b/hermes_cli/config_version_stamp.py
+@@ -60,6 +60,11 @@ def read_config_version_stamp(*, raise_on_parse_error: bool = False) -> tuple[Op
+             )
+         config = {}
+     if "_config_version" not in config:
++        from hermes_cli.config_includes import INCLUDE_KEY, load_included_base
++        if INCLUDE_KEY in config:
++            included_base, _ = load_included_base(config, config_path)
++            if "_config_version" in included_base:
++                return _coerce_config_version(included_base.get("_config_version")), latest
+         return None, latest
+     return _coerce_config_version(config.get("_config_version")), latest
+ 
+diff --git a/hermes_cli/profiles.py b/hermes_cli/profiles.py
+index 9061aea..c1ee28c 100644
+--- a/hermes_cli/profiles.py
++++ b/hermes_cli/profiles.py
+@@ -724,7 +724,11 @@ def _read_config_model(profile_dir: Path) -> tuple:
+         try:
+             # load_config() targets the ACTIVE profile's home; read THIS profile's file raw.
+             from hermes_cli.config import read_user_config_raw
+-            model_cfg = read_user_config_raw(config_path).get("model", {})
++            from hermes_cli.config_includes import apply_config_includes, set_include_deps
++            raw = read_user_config_raw(config_path)
++            merged, inc_deps = apply_config_includes(raw, config_path)
++            set_include_deps(config_path, inc_deps)
++            model_cfg = merged.get("model", {})
+             if isinstance(model_cfg, str):
+                 return model_cfg, None
+             if isinstance(model_cfg, dict):
+@@ -733,19 +737,39 @@ def _read_config_model(profile_dir: Path) -> tuple:
+             pass
+         return None, None
+ 
++    def _version(path: Path) -> Optional[tuple]:
++        base_ver = config_cache_version_or_none(path)
++        if base_ver is None:
++            return None
++        from hermes_cli.config_includes import get_include_deps
++        inc_deps = get_include_deps(path)
++        if not inc_deps:
++            return base_ver
++        return (base_ver, tuple(config_cache_version_or_none(p) for p in inc_deps))
++
+     # The user layer changes through the config backend, not necessarily on local disk.
+-    return _cached_profile_read(config_path, "config-model", _read, config_cache_version_or_none)
++    return _cached_profile_read(config_path, "config-model", _read, _version)
+ 
+ 
+ def _seed_model_config(profile_dir: Path) -> None:
+-    """Copy (not link) the active profile's model block into a fresh profile so it is usable;
+-    profiles stay independent islands afterwards."""
++    """Seed a fresh profile's config.yaml.
++
++    When creating a named profile under ``<root>/profiles/<name>`` alongside a root
++    ``config.yaml``, include the root config rather than duplicating ``model`` and
++    ``custom_providers``; otherwise fall back to copying the active profile's model block.
++    """
+     config_path = profile_dir / "config.yaml"
+     if config_exists(config_path):
+         return
+     with contextlib.suppress(Exception):  # creation must not fail over this; `hermes model` sets it later
+-        from hermes_constants import get_hermes_home
+         from hermes_cli.config import atomic_config_write, read_user_config_raw
++        if profile_dir.parent.name == "profiles" and (profile_dir.parent.parent / "config.yaml").is_file():
++            from hermes_cli.config_includes import INCLUDE_KEY
++            existing = read_user_config_raw(config_path) if config_exists(config_path) else {}
++            seed = {INCLUDE_KEY: "../../config.yaml", **(existing if isinstance(existing, dict) else {})}
++            atomic_config_write(config_path, seed)
++            return
++        from hermes_constants import get_hermes_home
+         from hermes_cli.profile_model_seed import launch_model_seed
+         source = get_hermes_home() / "config.yaml"
+         seed = launch_model_seed(read_user_config_raw(source)) if config_exists(source) else {}
+@@ -753,6 +777,44 @@ def _seed_model_config(profile_dir: Path) -> None:
+             atomic_config_write(config_path, seed)
+ 
+ 
++def _bind_profile_files_to_dotfiles(profile_dir: Path) -> None:
++    """Two-way bind a named profile's declarative files to the dotfiles tree.
++
++    When ``<root>/config.yaml`` is a symlink into a writable dotfiles directory
++    (e.g. via Home Manager ``mkOutOfStoreSymlink``), move newly created
++    ``config.yaml``, ``profile.yaml``, and ``SOUL.md`` into
++    ``<dotfiles>/profiles/<name>/`` and symlink them back so runtime profile
++    creation and edits stay tracked in dotfiles.
++    """
++    if profile_dir.parent.name != "profiles" or profile_dir.name.startswith("."):
++        return
++    root_dir = profile_dir.parent.parent
++    root_cfg = root_dir / "config.yaml"
++    if not root_cfg.is_symlink():
++        return
++    try:
++        dotfiles_root = Path(os.path.realpath(root_cfg)).parent
++        if dotfiles_root == root_dir.resolve() or not dotfiles_root.is_dir():
++            return
++        if not os.access(dotfiles_root, os.W_OK):
++            return
++        dotfiles_profile_dir = dotfiles_root / "profiles" / profile_dir.name
++        dotfiles_profile_dir.mkdir(parents=True, exist_ok=True)
++        for filename in ("config.yaml", "profile.yaml", "SOUL.md"):
++            local_path = profile_dir / filename
++            target_path = dotfiles_profile_dir / filename
++            if local_path.is_symlink():
++                continue
++            if local_path.exists() and not target_path.exists():
++                shutil.move(str(local_path), str(target_path))
++                os.symlink(str(target_path), str(local_path))
++            elif target_path.exists() and not local_path.exists():
++                os.symlink(str(target_path), str(local_path))
++    except Exception as exc:
++        import logging
++        logging.getLogger(__name__).warning("Failed to bind profile %s files to dotfiles: %s", profile_dir.name, exc)
++
++
+ def _check_gateway_running(profile_dir: Path) -> bool:
+     """Gateway liveness for a profile dir, never mutating HERMES_HOME.
+ 
+@@ -949,6 +1011,8 @@ def write_profile_meta(
+     # See #51356.
+     from utils import atomic_yaml_write
+     atomic_yaml_write(path, existing, sort_keys=False)
++    if not path.is_symlink():
++        _bind_profile_files_to_dotfiles(profile_dir)
+ 
+ 
+ def format_profile_label(name: str, display_name: Optional[str]) -> str:
+@@ -1412,6 +1476,7 @@ def create_profile(
+         discard_unpublished_vault_key(clone_key)
+         shutil.rmtree(staging, ignore_errors=True)
+         raise
++    _bind_profile_files_to_dotfiles(profile_dir)
+     from hermes_cli.profile_memory_config import notify_memory_provider
+     notify_memory_provider(profile_dir, lambda p: p.on_profile_created(canon, str(profile_dir)))
+ 

@@ -1,0 +1,258 @@
+diff --git a/apps/desktop/src/app/session/hooks/use-message-stream/gateway-event/message-stream.ts b/apps/desktop/src/app/session/hooks/use-message-stream/gateway-event/message-stream.ts
+index ed51bc3..9962564 100644
+--- a/apps/desktop/src/app/session/hooks/use-message-stream/gateway-event/message-stream.ts
++++ b/apps/desktop/src/app/session/hooks/use-message-stream/gateway-event/message-stream.ts
+@@ -462,7 +462,11 @@ export function handleMessageStreamEvent(ctx: GatewayEventContext): boolean {
+       Boolean(payload?.response_transformed),
+       typeof payload?.status === 'string' ? payload.status : undefined,
+       payload?.response_reused === true,
+-      typeof payload?.failure_reason === 'string' ? payload.failure_reason : undefined
++      typeof payload?.failure_reason === 'string' ? payload.failure_reason : undefined,
++      typeof payload?.served_model === 'string' && payload.served_model.trim() ? payload.served_model.trim() : undefined,
++      typeof payload?.requested_model === 'string' && payload.requested_model.trim()
++        ? payload.requested_model.trim()
++        : undefined
+     )
+ 
+     // The continuation a pause waited for has ended: sends held for it go now. Interrupted to be continued
+diff --git a/apps/desktop/src/app/session/hooks/use-message-stream/gateway-event/types.ts b/apps/desktop/src/app/session/hooks/use-message-stream/gateway-event/types.ts
+index 11ae65f..62b8cec 100644
+--- a/apps/desktop/src/app/session/hooks/use-message-stream/gateway-event/types.ts
++++ b/apps/desktop/src/app/session/hooks/use-message-stream/gateway-event/types.ts
+@@ -26,7 +26,9 @@ export interface GatewayEventDeps {
+     responseTransformed?: boolean,
+     status?: string,
+     responseReused?: boolean,
+-    failureReason?: string
++    failureReason?: string,
++    servedModel?: string,
++    requestedModel?: string
+   ) => void
+   failAssistantMessage: (
+     sessionId: string,
+diff --git a/apps/desktop/src/app/session/hooks/use-message-stream/index.ts b/apps/desktop/src/app/session/hooks/use-message-stream/index.ts
+index b95f767..c6ac419 100644
+--- a/apps/desktop/src/app/session/hooks/use-message-stream/index.ts
++++ b/apps/desktop/src/app/session/hooks/use-message-stream/index.ts
+@@ -957,7 +957,9 @@ export function useMessageStream({
+       responseTransformed?: boolean,
+       status?: string,
+       responseReused?: boolean,
+-      failureReason?: string
++      failureReason?: string,
++      servedModel?: string,
++      requestedModel?: string
+     ) => {
+       let shouldHydrate = false
+ 
+@@ -1052,6 +1054,8 @@ export function useMessageStream({
+             interim: false,
+             recovered: false,
+             ...(durationS !== undefined ? { durationS } : {}),
++            ...(servedModel ? { servedModel } : {}),
++            ...(requestedModel ? { requestedModel } : {}),
+             ...(completionError && failure?.surface ? { errorSurface: failure.surface } : {})
+           }
+ 
+@@ -1082,6 +1086,8 @@ export function useMessageStream({
+             completedAt: occurredAt,
+             branchGroupId: state.pendingBranchGroup ?? undefined,
+             ...(durationS !== undefined ? { durationS } : {}),
++            ...(servedModel ? { servedModel } : {}),
++            ...(requestedModel ? { requestedModel } : {}),
+             ...(completionError && { error: completionError }),
+             ...(completionError && failure?.surface ? { errorSurface: failure.surface } : {})
+           })
+diff --git a/apps/desktop/src/app/session/hooks/use-session-actions/message-equivalence.ts b/apps/desktop/src/app/session/hooks/use-session-actions/message-equivalence.ts
+index 0bbc975..f9afd22 100644
+--- a/apps/desktop/src/app/session/hooks/use-session-actions/message-equivalence.ts
++++ b/apps/desktop/src/app/session/hooks/use-session-actions/message-equivalence.ts
+@@ -67,7 +67,9 @@ const COMPARED_FIELDS = [
+   'completedAt',
+   // Turn wall-clock duration — stamps the visible "⏱ 38s" badge, so a change
+   // must re-render (set once at completion; stable afterwards).
+-  'durationS'
++  'durationS',
++  'servedModel',
++  'requestedModel'
+ ] as const
+ 
+ const IGNORED_FIELDS = ['attachmentRefs', 'parts', 'resolvedError', 'serverRowSpan', 'submissionId', 'submissionIds'] as const
+diff --git a/apps/desktop/src/components/assistant-ui/thread/assistant-message.tsx b/apps/desktop/src/components/assistant-ui/thread/assistant-message.tsx
+index 8e2c8c6..ec4c2fa 100644
+--- a/apps/desktop/src/components/assistant-ui/thread/assistant-message.tsx
++++ b/apps/desktop/src/components/assistant-ui/thread/assistant-message.tsx
+@@ -81,6 +81,7 @@ import {
+   AudioLines,
+   CheckCircle2,
++  Cpu,
+   GitForkIcon,
+   Loader2Icon,
+   MoreHorizontal,
+   RefreshCwIcon,
+@@ -294,6 +295,8 @@ const AssistantMessageBody: FC<AssistantMessageProps & { collapsedNotice?: null
+   // Whole-turn wall-clock seconds (set once at completion — referentially
+   // stable across the 30 Hz delta stream, so this adds no per-token renders).
+   const turnDurationS = useAuiState(s => s.message.metadata?.custom?.durationS as number | undefined)
++  const servedModel = useAuiState(s => s.message.metadata?.custom?.servedModel as string | undefined)
++  const requestedModel = useAuiState(s => s.message.metadata?.custom?.requestedModel as string | undefined)
+ 
+   // Response-scope text accessors (#118864). The DEFAULT copy/read-aloud reads
+   // only THIS message's text: joining the whole response group mixed sealed
+@@ -395,6 +398,8 @@ const AssistantMessageBody: FC<AssistantMessageProps & { collapsedNotice?: null
+                 getMessageText={getMessageText}
+                 messageId={messageId}
+                 onBranchInNewChat={branchable ? onBranchInNewChat : undefined}
++                requestedModel={requestedModel}
++                servedModel={servedModel}
+               />
+             )}
+           {/* Last thing in the turn — under the action bar, the way Cursor ends a
+@@ -1507,8 +1512,10 @@ function useReadAloudAction({
+   }
+ }
+ 
+-const AssistantActionBar: FC<MessageActionProps & { durationS?: number }> = ({
++const AssistantActionBar: FC<MessageActionProps & { durationS?: number; requestedModel?: string; servedModel?: string }> = ({
+   durationS,
++  requestedModel,
++  servedModel,
+   fullResponseAvailable,
+   getFullResponseText,
+   messageId,
+@@ -1617,6 +1624,17 @@ const AssistantActionBar: FC<MessageActionProps & { durationS?: number }> = ({
+             </TooltipIconButton>
+           )}
+           <MessageHoverTime className="mr-1 px-0.5" />
++          {servedModel && (
++            <TooltipIconButton
++              data-slot="aui_served-model-info"
++              onClick={() => void navigator.clipboard?.writeText(servedModel)?.catch(() => {})}
++              tooltip={
++                requestedModel && requestedModel !== servedModel ? `${requestedModel} → ${servedModel}` : servedModel
++              }
++            >
++              <Cpu className="size-3.5" />
++            </TooltipIconButton>
++          )}
+           {branchInNewChat && (
+             <TooltipIconButton onClick={branchInNewChat} tooltip={copy.branchNewChat}>
+               <GitForkIcon className="size-3.5" />
+@@ -1730,7 +1748,12 @@ const ReadAloudButton: FC<{ action: ReadAloudActionState }> = ({ action }) => {
+   )
+ }
+ 
+-const AssistantFooter: FC<MessageActionProps & { durationS?: number }> = ({ durationS, ...props }) => {
++const AssistantFooter: FC<MessageActionProps & { durationS?: number; requestedModel?: string; servedModel?: string }> = ({
++  durationS,
++  requestedModel,
++  servedModel,
++  ...props
++}) => {
+   const footerRef = useRef<HTMLDivElement>(null)
+   useResponseHover(footerRef)
+ 
+@@ -1754,7 +1777,7 @@ const AssistantFooter: FC<MessageActionProps & { durationS?: number }> = ({ dura
+           <Codicon name="chevron-right" size="0.875rem" />
+         </BranchPickerPrimitive.Next>
+       </BranchPickerPrimitive.Root>
+-      <AssistantActionBar durationS={durationS} {...props} />
++      <AssistantActionBar durationS={durationS} requestedModel={requestedModel} servedModel={servedModel} {...props} />
+     </div>
+   )
+ }
+diff --git a/apps/desktop/src/lib/chat-messages/hydration.ts b/apps/desktop/src/lib/chat-messages/hydration.ts
+index bb6e280..5c17e8a 100644
+--- a/apps/desktop/src/lib/chat-messages/hydration.ts
++++ b/apps/desktop/src/lib/chat-messages/hydration.ts
+@@ -438,6 +438,22 @@ function timelineDisplayText(metadata: SessionMessage['display_metadata']): string | undefined {
+ 
+   return typeof text === 'string' && text.trim() ? text : undefined
+ }
++
++function servedModelFields(metadata: SessionMessage['display_metadata']): {
++  servedModel?: string
++  requestedModel?: string
++} {
++  const parsed = parseDisplayMetadata(metadata)
++  const served = typeof parsed?.served_model === 'string' && parsed.served_model.trim() ? parsed.served_model.trim() : undefined
++  const requested =
++    typeof parsed?.requested_model === 'string' && parsed.requested_model.trim()
++      ? parsed.requested_model.trim()
++      : undefined
++  return {
++    ...(served ? { servedModel: served } : {}),
++    ...(requested ? { requestedModel: requested } : {})
++  }
++}
+ 
+ function promptSubmission(message: SessionMessage): Pick<ChatMessage, 'submissionId' | 'submissionIds'> {
+   const [first, ...rest] = message.role === 'user' ? storedSubmissionIds(message.display_metadata) : []
+@@ -989,6 +1005,7 @@ export function toChatMessages(messages: SessionMessage[]): ChatMessage[] {
+       ...(pendingAbsorbedRows > 0 ? { serverRowSpan: pendingAbsorbedRows + 1 } : {}),
+       ...(reactions.length ? { reactions } : {}),
+       ...(message.role === 'assistant' && messageInterrupted(message.display_metadata) ? { interrupted: true } : {}),
++      ...(message.role === 'assistant' ? servedModelFields(message.display_metadata) : {}),
+       ...(extractedAttachmentRefs ? { attachmentRefs: extractedAttachmentRefs } : {}),
+       ...failedTurnRetryField(message, reply, result, messages, index),
+       ...contentRefused
+diff --git a/apps/desktop/src/lib/chat-messages/types.ts b/apps/desktop/src/lib/chat-messages/types.ts
+index 63745c8..789ad26 100644
+--- a/apps/desktop/src/lib/chat-messages/types.ts
++++ b/apps/desktop/src/lib/chat-messages/types.ts
+@@ -122,6 +122,10 @@ export type ChatMessage = {
+    *  stamped by the desktop when it watched the turn run. Absent for
+    *  messages hydrated from history — the backend doesn't persist it. */
+   durationS?: number
++  /** Exact model deployment that served this turn (LiteLLM response header or fallback route). */
++  servedModel?: string
++  /** Configured/requested model alias for this turn. */
++  requestedModel?: string
+   /** Composer attachment ref strings (`@file:...`, `@image:...`) sent with this user message. */
+   attachmentRefs?: string[]
+   /** Durable backend `messages.id`. Absent until the row is persisted. */
+@@ -332,4 +336,6 @@ export type GatewayEventPayload = {
+   // with FailoverReason.billing (shape mirrors @hermes/shared BillingBlock).
+   billing?: BillingBlock
+   failure_reason?: string
++  served_model?: MessageCompletePayload['served_model']
++  requested_model?: MessageCompletePayload['requested_model']
+ }
+diff --git a/apps/desktop/src/lib/chat-runtime.ts b/apps/desktop/src/lib/chat-runtime.ts
+index d0ca473..d3c53d0 100644
+--- a/apps/desktop/src/lib/chat-runtime.ts
++++ b/apps/desktop/src/lib/chat-runtime.ts
+@@ -620,6 +620,8 @@ export function toRuntimeMessage(message: ChatMessage): ThreadMessage {
+         ...timelineMeta,
+         ...(message.completedAt !== undefined ? { timelineCompletedAt: message.completedAt } : {}),
+         ...(message.durationS !== undefined ? { durationS: message.durationS } : {}),
++        ...(message.servedModel ? { servedModel: message.servedModel } : {}),
++        ...(message.requestedModel ? { requestedModel: message.requestedModel } : {}),
+         // Structured failure layer for the error card (see lib/error-surface).
+         ...(message.errorSurface ? { errorSurface: message.errorSurface } : {}),
+         // A failure a later reply already got past: painted as a history line, not a card.
+diff --git a/apps/desktop/src/types/hermes.ts b/apps/desktop/src/types/hermes.ts
+index eeccfd6..12ef147 100644
+--- a/apps/desktop/src/types/hermes.ts
++++ b/apps/desktop/src/types/hermes.ts
+@@ -804,6 +804,7 @@ export type TimelineDisplayMetadata =
+   | { reactions: MessageReaction[] }
+   | { tool_result_metadata: ToolResultMetadata }
+   | { error?: string; error_surface?: unknown }
++  | { served_model?: string; requested_model?: string }
+ 
+ /** One emoji reaction on a message. One per author, iOS-Tapback style. */
+ export interface MessageReaction {
+diff --git a/apps/shared/src/gateway-contract.generated.ts b/apps/shared/src/gateway-contract.generated.ts
+index 27a6b0a..61a357c 100644
+--- a/apps/shared/src/gateway-contract.generated.ts
++++ b/apps/shared/src/gateway-contract.generated.ts
+@@ -6689,6 +6689,8 @@ export interface MessageCompletePayload {
+   persisted_turn?: PersistedTurn | null
+   paused?: boolean | null
+   unsaved?: string | null
++  served_model?: string | null
++  requested_model?: string | null
+ }
+ /** ``prompt_turn._result_status``. */
+ export type TurnStatus = 'complete' | 'error' | 'interrupted'

@@ -1,0 +1,12 @@
+name: openrouter_free_guard
+kind: model-provider
+version: 0.1.0
+manifest_version: 2
+description: Restricts Hermes's built-in OpenRouter provider to openrouter/free and :free models only.
+author: mirza
+license: MIT
+tags: [model-provider, openrouter, free-only, guardrail]
+requires_hermes: ">=1.0.0"
+platforms: []
+optional_env:
+  - OPENROUTER_API_KEY

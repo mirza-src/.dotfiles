@@ -1,0 +1,139 @@
+diff --git a/hermes_cli/models.py b/hermes_cli/models.py
+--- a/hermes_cli/models.py
++++ b/hermes_cli/models.py
+@@ -161,6 +161,26 @@
+     matches_manifest: bool
+ 
+ 
++def _openrouter_model_allowed_fn():
++    """Return the active OpenRouter profile's ``is_model_allowed`` predicate, or None."""
++    try:
++        from providers import get_provider_profile
++        profile = get_provider_profile("openrouter")
++        fn = getattr(profile, "is_model_allowed", None)
++        return fn if callable(fn) else None
++    except Exception:
++        return None
++
++
++def _filter_openrouter_models(rows: Any) -> list[tuple[str, str]]:
++    """Filter OpenRouter ``(model_id, desc)`` rows through the active profile's ``is_model_allowed``."""
++    items = list(rows or ())
++    is_allowed = _openrouter_model_allowed_fn()
++    if is_allowed is None:
++        return items
++    return [(mid, desc) for mid, desc in items if is_allowed(mid)]
++
++
+ def _read_openrouter_catalog_disk() -> _OpenRouterSnapshot | None:
+     """The persisted curated list, or None (missing, corrupt or empty)."""
+     from hermes_cli.model_catalog import manifest_written_at
+@@ -168,7 +188,9 @@
+     obj = _read_json_cache(_openrouter_catalog_disk_path())
+     if obj is None or not isinstance(items := obj.get("curated"), list):
+         return None
+-    curated = [(str(it[0]), str(it[1])) for it in items if isinstance(it, (list, tuple)) and len(it) == 2]
++    curated = _filter_openrouter_models(
++        [(str(it[0]), str(it[1])) for it in items if isinstance(it, (list, tuple)) and len(it) == 2]
++    )
+     if not curated:
+         return None
+     try:
+@@ -179,6 +201,9 @@
+ 
+ 
+ def _write_openrouter_catalog_disk(curated: list[tuple[str, str]], manifest_at: float) -> None:
++    curated = _filter_openrouter_models(curated)
++    if not curated:
++        return
+     try:
+         _write_json_cache(
+             _openrouter_catalog_disk_path(),
+@@ -658,7 +683,7 @@
+         return list(snapshot.curated)
+     if cache_only:
+         _spawn_swr_refresh("openrouter")
+-        return list(snapshot.curated if snapshot is not None else OPENROUTER_MODELS)
++        return list(snapshot.curated) if snapshot is not None else _filter_openrouter_models(OPENROUTER_MODELS)
+ 
+     # Remote catalog manifest first, in-repo snapshot when unreachable; the live /v1/models filter
+     # (tool support, free pricing) is applied on top either way.
+@@ -668,7 +693,18 @@
+     except Exception:
+         remote = None
+     manifest_at = manifest_written_at()
+-    fallback = list(remote) if remote else list(OPENROUTER_MODELS)
++    remote_filtered = _filter_openrouter_models(remote) if remote else []
++    fallback = remote_filtered or _filter_openrouter_models(OPENROUTER_MODELS)
++    if not fallback:
++        is_allowed = _openrouter_model_allowed_fn()
++        if is_allowed is not None:
++            try:
++                from providers import get_provider_profile
++                profile = get_provider_profile("openrouter")
++                fb_ids = getattr(profile, "fallback_models", ()) or ()
++                fallback = [(str(m), "free") for m in fb_ids if is_allowed(str(m))]
++            except Exception:
++                pass
+     previous = list(snapshot.curated) if snapshot is not None else None
+ 
+     live = _fetch_live_catalog_index(_OPENROUTER_CATALOG_URL, timeout, _urlopen_model_catalog_request)
+@@ -684,7 +720,10 @@
+ 
+     curated: list[tuple[str, str]] = []
+     silent_default = get_preferred_silent_default_model("openrouter")
++    is_allowed = _openrouter_model_allowed_fn()
+     for preferred_id, _ in fallback:
++        if is_allowed is not None and not is_allowed(preferred_id):
++            continue
+         live_item = live_by_id.get(preferred_id)
+         # Models without tool support fail on the first tool call (Kilo-Org/kilocode#9068).
+         if live_item is None or not _openrouter_model_supports_tools(live_item):
+@@ -1904,12 +1943,47 @@
+         except Exception:
+             pass
+ 
++    third_party_profile = None
++    try:
++        from providers import get_provider_profile
++        profile = get_provider_profile(provider)
++    except Exception:
++        profile = None
++    if profile is not None:
++        try:
++            from hermes_cli.auth import BUILTIN_PROVIDER_IDS
++        except Exception:
++            BUILTIN_PROVIDER_IDS = frozenset()
++        try:
++            from hermes_cli.models_catalog_static import _BUILTIN_SLUGS
++        except Exception:
++            _BUILTIN_SLUGS = frozenset()
++        canonical_name = getattr(profile, "name", None) or provider
++        if (
++            canonical_name not in BUILTIN_PROVIDER_IDS
++            and canonical_name not in _BUILTIN_SLUGS
++            and canonical_name not in ("openrouter", "custom", "openai", "ollama")
++        ):
++            third_party_profile = profile
++
+     if provider == "openai-codex":
+         from hermes_cli.codex_models import codex_catalog_credential_identity
+         parts.append(f"codex_identity={codex_catalog_credential_identity()}")
+     elif process_profile is not None:
+         # Only the profile's own files: the vendor CLI rewrites its token file on every refresh (#129094).
+         for rel in process_profile.catalog_credential_files:
++            path = os.path.expanduser(rel)
++            _mtime_part(path, path)
++    elif third_party_profile is not None:
++        # Third-party plugins manage their own credentials and endpoints; do not invalidate
++        # their catalog cache when unrelated global auth.json / vendor CLI files change.
++        for ev in getattr(third_party_profile, "env_vars", ()) or ():
++            parts.append(f"{ev}={_provider_env(ev)}")
++        bev = getattr(third_party_profile, "base_url_env_var", "") or ""
++        if bev:
++            parts.append(f"{bev}={_provider_env(bev)}")
++        parts.append(f"base_url={getattr(third_party_profile, 'base_url', '') or ''}")
++        for rel in getattr(third_party_profile, "catalog_credential_files", ()) or ():
+             path = os.path.expanduser(rel)
+             _mtime_part(path, path)
+     else:

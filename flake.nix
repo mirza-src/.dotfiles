@@ -121,10 +121,22 @@ rec {
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
+    # hermes-smart-router: self-improving dynamic model router & /limits tracker for Hermes.
+    hermes-smart-router = {
+      url = "github:mirza-src/hermes-smart-router";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
+    # agy-openai: OpenAI-compatible HTTP server backed by the Antigravity CLI (agy).
+    agy-openai = {
+      url = "github:mirza-src/agy-openai";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
     # Hermes Agent: autonomous personal agent with persistent memory & skills.
     # Its locked nixpkgs currently also ships patchelf 0.15.2 while
     # nix/pm-packages.nix unconditionally patches patchelf 0.19.2; see the
-    # workaround in modules/home-manager/ai/agents.nix.
+    # workaround in overlays/hermes-agent.nix.
     hermes-agent = {
       url = "github:NousResearch/hermes-agent";
     };

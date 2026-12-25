@@ -1,0 +1,89 @@
+diff --git a/agent/chat_completion_helpers.py b/agent/chat_completion_helpers.py
+index 9ae4680..7879355 100644
+--- a/agent/chat_completion_helpers.py
++++ b/agent/chat_completion_helpers.py
+@@ -1704,6 +1704,16 @@ def build_assistant_message(agent, assistant_message, finish_reason: str) -> dic
+ 
+     if assistant_tool_calls:
+         msg["tool_calls"] = [_assistant_tool_call_dict(agent, tc, i) for i, tc in enumerate(assistant_tool_calls)]
++    from agent.served_model import result_model_fields
++    _model_fields = result_model_fields(agent)
++    if _model_fields.get("served_model"):
++        _meta = msg.get("display_metadata")
++        _req = _model_fields.get("requested_model")
++        msg["display_metadata"] = {
++            **(_meta if isinstance(_meta, dict) else {}),
++            "served_model": _model_fields["served_model"],
++            **({"requested_model": _req} if _req and _req != _model_fields["served_model"] else {}),
++        }
+     return msg
+ 
+ 
+diff --git a/tui_gateway/contracts/events.py b/tui_gateway/contracts/events.py
+index 1dc7f08..d181667 100644
+--- a/tui_gateway/contracts/events.py
++++ b/tui_gateway/contracts/events.py
+@@ -336,6 +336,8 @@ class MessageCompletePayload(Payload):
+     #: The session store did not take this turn's reply (``storage_errors.classify_persistence_error``
+     #: cause, e.g. ``disk``); ``warning`` says so. A viewer offers no resume for it.
+     unsaved: str | None = None
++    served_model: str | None = None
++    requested_model: str | None = None
+ 
+ 
+ event("message.complete", MessageCompletePayload, doc="The turn ended: final text, usage and outcome.")
+diff --git a/tui_gateway/prompt_turn.py b/tui_gateway/prompt_turn.py
+index 03e0ba7..b25d49c 100644
+--- a/tui_gateway/prompt_turn.py
++++ b/tui_gateway/prompt_turn.py
+@@ -1134,6 +1134,17 @@ def _complete_turn_payload(session: dict, st: _TurnRun, status_note: str | None,
+     if _is_bot_mode_session(session):
+         raw = _bot_mode_delivery_text(raw, successful=status == "complete")
+     payload = {"text": raw, "usage": _get_usage(agent), "status": status, **_pause_mark(session, status)}
++    _served_model = result.get("served_model")
++    _requested_model = result.get("requested_model")
++    if not _served_model:
++        from agent.served_model import result_model_fields
++        _model_fields = result_model_fields(agent)
++        _served_model = _model_fields.get("served_model")
++        _requested_model = _requested_model or _model_fields.get("requested_model")
++    if _served_model:
++        payload["served_model"] = _served_model
++        if _requested_model and _requested_model != _served_model:
++            payload["requested_model"] = _requested_model
+     if receipt:
+         payload["persisted_turn"] = receipt
+     if last_reasoning:
+diff --git a/agent/served_model.py b/agent/served_model.py
+index f1f1c31..7f9b1e4 100644
+--- a/agent/served_model.py
++++ b/agent/served_model.py
+@@ -17,7 +17,7 @@ from typing import Any, Optional
+ 
+ logger = logging.getLogger(__name__)
+ 
+-SERVED_MODEL_HEADERS: tuple[str, ...] = ("x-litellm-model-id", "x-litellm-model-api-base")
++SERVED_MODEL_HEADERS: tuple[str, ...] = ("x-served-model", "x-litellm-model-name", "x-litellm-model-id", "x-litellm-model-api-base")
+ _HOOK_MARK = "_hermes_served_model_hook"
+ 
+ 
+diff --git a/gateway/session_settlement_recovery.py b/gateway/session_settlement_recovery.py
+--- a/gateway/session_settlement_recovery.py
++++ b/gateway/session_settlement_recovery.py
+@@ -119,6 +119,16 @@ def completion_payload(row, settled, response, captured):
+     if isinstance(captured_result.get('persisted_turn'), dict):
+         complete['persisted_turn'] = {**captured_result['persisted_turn'],
+                                       'submission_id': (row.get('submission_ids') or [row['request_id']])[0]}
++    _served_model = captured_result.get('served_model')
++    _requested_model = captured_result.get('requested_model')
++    if isinstance(_served_model, str) and _served_model.strip():
++        complete['served_model'] = _served_model.strip()
++        if (
++            isinstance(_requested_model, str)
++            and _requested_model.strip()
++            and _requested_model.strip() != complete['served_model']
++        ):
++            complete['requested_model'] = _requested_model.strip()
+     return complete
+ 
+ 

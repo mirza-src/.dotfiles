@@ -36,6 +36,7 @@ lib.pipe (builtins.readDir ./pkgs) [
 ]
 // {
   inherit kernelModules;
+  hermes-agent = import ./overlays/hermes-agent.nix { inherit inputs final prev; };
 }
 # pre-commit's test suite needs the source-built dotnet SDK on Darwin, which
 # drags in a from-source swift toolchain (swift-collections fails to link:

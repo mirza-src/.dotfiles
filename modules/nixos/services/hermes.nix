@@ -7,9 +7,8 @@
 #   https://<host>.<tailnet>/hermes/      (Webapp + Desktop/mobile WebSocket)
 #   https://<host>.<tailnet>/hermes-api/  (OpenAI-compatible API server)
 #
-# The gateway auto-detects the local AI backend:
-#   - If local-ai.hub is enabled → uses http://127.0.0.1:<hub.port>/v1
-#   - Otherwise → uses http://127.0.0.1:<local-ai.port>/v1
+# Model routing and providers are configured in `<hermesHome>/config.yaml`
+# (defaulting to `smart_router` when `model.provider` is unset).
 #
 # Optional auth credentials (basic auth, Nous OAuth, API_SERVER_KEY) live in
 # `environmentFile` (never in the Nix store). When `publicUrl` is set, Hermes
@@ -18,7 +17,6 @@
 # always starts cleanly out of the box.
 {
   config,
-  inputs,
   lib,
   pkgs,
   ...
@@ -31,29 +29,6 @@ let
     types
     ;
   cfg = config.services.hermes-hub;
-  inherit (pkgs.stdenv.hostPlatform) system;
-
-  # Work around NousResearch/hermes-agent's nix/pm-packages.nix unconditionally
-  # patching patchelf for a 0.19.2 regression (NixOS/patchelf#672), which fails
-  # to apply when nixpkgs ships patchelf 0.15.2.
-  hermesPmPackages =
-    let
-      patchelfSafe =
-        if pkgs.stdenv.hostPlatform.isLinux && lib.versionOlder pkgs.patchelf.version "0.19" then
-          pkgs.patchelf // { overrideAttrs = _: pkgs.patchelf; }
-        else
-          pkgs.patchelf;
-    in
-    lib.filterAttrs (_: lib.isDerivation) (
-      pkgs.callPackage "${inputs.hermes-agent}/nix/pm-packages.nix" {
-        patchelf = patchelfSafe;
-      }
-    );
-
-  hermesPkg = inputs.hermes-agent.packages.${system}.default.override {
-    version = "1.0.6";
-    pmPackages = hermesPmPackages;
-  };
 
   whisperSttBaseUrl =
     if cfg.publicUrl != "" then
@@ -66,27 +41,6 @@ let
       "https://${config.networking.hostName}.${config.services.tailscale.tailnetDomain}/hermes"
     else
       "";
-
-  # Auto-detect the local AI backend URL:
-  #   - If local-ai.hub is enabled → use the hub's LiteLLM endpoint
-  #   - Otherwise → use the local inference endpoint
-  llmBaseUrl =
-    if config.services.local-ai.enable && config.services.local-ai.hub.enable then
-      "http://127.0.0.1:${toString config.services.local-ai.hub.port}/v1"
-    else if config.services.local-ai.enable then
-      "http://127.0.0.1:${toString config.services.local-ai.port}/v1"
-    else
-      cfg.llmBaseUrl;
-
-  hubMasterKey =
-    if
-      config.services.local-ai.enable
-      && config.services.local-ai.hub.enable
-      && config.services.local-ai.hub.masterKey != null
-    then
-      config.services.local-ai.hub.masterKey
-    else
-      "local";
 
   pythonWithYaml = pkgs.python3.withPackages (p: [ p.pyyaml ]);
 
@@ -108,36 +62,36 @@ let
       "$cfg_file" \
       ${lib.escapeShellArg (toString cfg.port)} \
       ${lib.escapeShellArg cfg.publicUrl} \
-      ${lib.escapeShellArg (toString llmBaseUrl)} \
       ${lib.escapeShellArg cfg.defaultModel} \
       ${lib.escapeShellArg cfg.cronModel} \
-      ${lib.escapeShellArg hubMasterKey} \
       ${lib.escapeShellArg (builtins.toJSON cfg.allowedTelegramUsers)} \
       ${lib.escapeShellArg whisperSttBaseUrl} <<'PY'
+    import copy
     import json
     import os
     import sys
+    import tempfile
     import yaml
 
     (
         cfg_path,
         port_str,
         public_url,
-        llm_base_url,
         default_model,
         cron_model,
-        hub_api_key,
         allowed_users_json,
         whisper_base_url,
-    ) = sys.argv[1:10]
+    ) = sys.argv[1:8]
     allowed_users = json.loads(allowed_users_json)
 
+    cfg_exists = os.path.exists(cfg_path)
     data = {}
-    if os.path.exists(cfg_path):
+    if cfg_exists:
         with open(cfg_path, "r", encoding="utf-8") as f:
             loaded = yaml.safe_load(f)
             if isinstance(loaded, dict):
                 data = loaded
+    original_data = copy.deepcopy(data)
 
     webapp = data.get("webapp")
     if not isinstance(webapp, dict):
@@ -145,24 +99,25 @@ let
     webapp["enabled"] = True
     webapp["host"] = "127.0.0.1"
     webapp["port"] = int(port_str)
-    if public_url:
+    if public_url and not webapp.get("public_url"):
         webapp["public_url"] = public_url
     data["webapp"] = webapp
 
     model = data.get("model")
     if not isinstance(model, dict):
         model = {}
-    model["provider"] = "custom"
-    model["base_url"] = llm_base_url
-    model["default"] = default_model
-    if model.get("api_key") in (None, "", "local"):
-        model["api_key"] = hub_api_key
+    model.setdefault("provider", "smart_router")
+    model.setdefault("default", default_model)
+    if model.get("provider") == "smart_router":
+        model.pop("base_url", None)
+        model.pop("api_key", None)
     data["model"] = model
 
     cron = data.get("cron")
     if not isinstance(cron, dict):
         cron = {}
-    cron["model"] = cron_model
+    if cron.get("model") in (None, ""):
+        cron["model"] = cron_model
     data["cron"] = cron
 
     stt = data.get("stt")
@@ -190,9 +145,11 @@ let
     enabled_plugins = plugins_cfg.get("enabled")
     if not isinstance(enabled_plugins, list):
         enabled_plugins = []
-    for plugin_name in ("hermes-mobile-voice",):
+    for plugin_name in ("hermes-mobile-voice", "smart_router_ui"):
         if plugin_name not in enabled_plugins:
             enabled_plugins.append(plugin_name)
+    if "agy-delegate" in enabled_plugins:
+        enabled_plugins.remove("agy-delegate")
     plugins_cfg["enabled"] = enabled_plugins
     data["plugins"] = plugins_cfg
 
@@ -207,11 +164,18 @@ let
         platforms["telegram"] = telegram
         data["platforms"] = platforms
 
-    tmp_path = cfg_path + ".tmp"
-    with open(tmp_path, "w", encoding="utf-8") as f:
-        yaml.safe_dump(data, f, sort_keys=False)
-    os.chmod(tmp_path, 0o600)
-    os.replace(tmp_path, cfg_path)
+    if not cfg_exists or data != original_data:
+        target_path = os.path.realpath(cfg_path)
+        with tempfile.NamedTemporaryFile(
+            dir=os.path.dirname(target_path),
+            delete=False,
+            mode="w",
+            encoding="utf-8",
+        ) as f:
+            tmp_path = f.name
+            yaml.safe_dump(data, f, sort_keys=False)
+        os.chmod(tmp_path, 0o600)
+        os.replace(tmp_path, target_path)
     PY
   '';
 in
@@ -250,7 +214,7 @@ in
 
     hermesHome = mkOption {
       type = types.str;
-      default = "/home/${config.host.primaryUser}/.hermes";
+      default = "/home/${cfg.user}/.hermes";
       description = "Hermes home directory (HERMES_HOME).";
     };
 
@@ -262,7 +226,7 @@ in
 
     environmentFile = mkOption {
       type = types.str;
-      default = "/var/lib/hermes/secrets.env";
+      default = "${cfg.stateDir}/secrets.env";
       description = "Optional runtime env file for dashboard auth and API_SERVER_KEY.";
     };
 
@@ -270,15 +234,6 @@ in
       type = types.str;
       default = defaultPublicUrl;
       description = "External URL where Caddy serves the Hermes Webapp (empty for loopback-only).";
-    };
-
-    llmBaseUrl = mkOption {
-      type = types.str;
-      default = llmBaseUrl;
-      description = ''
-        OpenAI-compatible LLM endpoint. Auto-detected from the local AI backend:
-        uses the LiteLLM hub port if enabled, otherwise the inference endpoint.
-      '';
     };
 
     defaultModel = mkOption {
@@ -289,8 +244,8 @@ in
 
     cronModel = mkOption {
       type = types.str;
-      default = "local-fast";
-      description = "Model used for scheduled cron jobs and heartbeats (pinned to local GPU).";
+      default = "qwen3.5-9b";
+      description = "Default model used for scheduled cron jobs when unset in config.yaml.";
     };
 
     allowedTelegramUsers = mkOption {
@@ -311,16 +266,18 @@ in
       after = [ "network-online.target" ];
       wants = [ "network-online.target" ];
 
-      # Expose the user's Home Manager binaries (opencode, agy, profile-aware claude)
-      # so Hermes can delegate repo tasks via its coding-agent skill.
+      # Bundle agy directly as a runtime dependency and keep Home Manager /
+      # local user bins exposed for other delegated tools (opencode, claude).
       path = [
-        "/etc/profiles/per-user/${cfg.user}/bin"
-        "/home/${cfg.user}/.local/bin"
+        pkgs.antigravity-cli
       ];
 
       environment = {
         HERMES_HOME = cfg.hermesHome;
         HERMES_DASHBOARD_SESSION_TOKEN = "file:${cfg.stateDir}/session-token";
+      }
+      // lib.optionalAttrs (cfg.publicUrl != "") {
+        HERMES_WEBAPP_URL = cfg.publicUrl;
       }
       // lib.optionalAttrs cfg.apiServer.enable {
         API_SERVER_ENABLED = "true";
@@ -338,7 +295,7 @@ in
         WorkingDirectory = "/home/${cfg.user}";
         EnvironmentFile = [ "-${cfg.environmentFile}" ];
         ExecStartPre = "${preStartScript}";
-        ExecStart = "${hermesPkg}/bin/hermes gateway run --replace";
+        ExecStart = "${pkgs.hermes-agent}/bin/hermes gateway run --replace";
         Restart = "on-failure";
         RestartSec = 5;
       };
