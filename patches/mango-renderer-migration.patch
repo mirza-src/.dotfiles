@@ -540,7 +540,7 @@ index e9861cf..fcab8ad 100644
  
  	if (server.gesture_drive_mon == m) {
  		server.gesture_drive_active = false;
-@@ -1102,6 +1141,12 @@ void monitor_close(Monitor *m) {
+@@ -1054,7 +1093,13 @@ void monitor_close(Monitor *m) {
  		}
  	}
  	if (server.selected_monitor) {
@@ -550,7 +550,8 @@ index e9861cf..fcab8ad 100644
 +			(target->tagset[target->seltags] & TAGMASK) != keep_tags) {
 +			bind_to_view(&(Arg){.ui = keep_tags});
 +		}
- 		client_focus(client_focus_top(server.selected_monitor), 1);
+ 		client_focus(client_focus_top(server.selected_monitor),
+ 					 (FocusOpts){.lift = true});
  		printstatus(IPC_WATCH_ARRANGGE);
  	}
 @@ -1192,8 +1237,12 @@ void handle_output_layout_change(struct wl_listener *listener, void *data) {

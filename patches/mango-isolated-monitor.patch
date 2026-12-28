@@ -266,10 +266,10 @@ diff --git a/src/manage/client.c b/src/manage/client.c
 index fd2ef61..0271ba4 100644
 --- a/src/manage/client.c
 +++ b/src/manage/client.c
-@@ -1849,6 +1849,7 @@ void client_set_rules(Client *c, Monitor **rule_mon, uint32_t *rule_tags) {
+@@ -1903,6 +1903,7 @@ void client_set_rules(Client *c, Monitor **rule_mon, uint32_t *rule_tags) {
  	bool should_init_get_focus =
- 		!c->isopensilent &&
- 		!(client_is_x11_popup(c) && client_should_ignore_focus(c)) && mon &&
+ 		!c->isopensilent && client_get_focus_mode(c) != CLIENT_FOCUS_NEVER &&
+ 		mon &&
 +		!(mon->isolated && monitor_has_non_isolated()) &&
  		(!c->istagsilent || !newtags ||
  		 (newtags & mon->tagset[mon->seltags])) &&
@@ -286,16 +286,16 @@ index fd2ef61..0271ba4 100644
  	}
  
  	client_set_fullscreen(c, fullscreen_state_backup, true);
-@@ -3056,6 +3059,9 @@ void client_focus(Client *c, int32_t lift) {
+@@ -3141,6 +3144,9 @@ void client_focus(Client *c, FocusOpts opts) {
  	if (c && c->no_focus)
  		return;
  
 +	if (c && c->mon && c->mon->isolated && monitor_has_non_isolated())
 +		return;
 +
- 	/* Raise client in stacking order if requested */
- 	if (c && lift) {
- 		client_raise_group(c);
+ 	if (client_get_focus_mode(c) == CLIENT_FOCUS_NEVER)
+ 		return;
+ 
 @@ -3324,7 +3330,8 @@ void client_switch_view(const Arg *arg, bool want_animation) {
  		client_view_on_monitor(arg, want_animation, server.selected_monitor,
  							   true);

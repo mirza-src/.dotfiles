@@ -2,12 +2,12 @@ diff --git a/apps/desktop/src/app/session/hooks/use-message-stream/gateway-event
 index ed51bc3..9962564 100644
 --- a/apps/desktop/src/app/session/hooks/use-message-stream/gateway-event/message-stream.ts
 +++ b/apps/desktop/src/app/session/hooks/use-message-stream/gateway-event/message-stream.ts
-@@ -462,7 +462,11 @@ export function handleMessageStreamEvent(ctx: GatewayEventContext): boolean {
-       Boolean(payload?.response_transformed),
+@@ -643,7 +643,11 @@ export function handleMessageStreamEvent(ctx: GatewayEventContext): boolean {
        typeof payload?.status === 'string' ? payload.status : undefined,
        payload?.response_reused === true,
--      typeof payload?.failure_reason === 'string' ? payload.failure_reason : undefined
-+      typeof payload?.failure_reason === 'string' ? payload.failure_reason : undefined,
+       typeof payload?.failure_reason === 'string' ? payload.failure_reason : undefined,
+-      footer
++      footer,
 +      typeof payload?.served_model === 'string' && payload.served_model.trim() ? payload.served_model.trim() : undefined,
 +      typeof payload?.requested_model === 'string' && payload.requested_model.trim()
 +        ? payload.requested_model.trim()
@@ -19,12 +19,12 @@ diff --git a/apps/desktop/src/app/session/hooks/use-message-stream/gateway-event
 index 11ae65f..62b8cec 100644
 --- a/apps/desktop/src/app/session/hooks/use-message-stream/gateway-event/types.ts
 +++ b/apps/desktop/src/app/session/hooks/use-message-stream/gateway-event/types.ts
-@@ -26,7 +26,9 @@ export interface GatewayEventDeps {
-     responseTransformed?: boolean,
+@@ -27,7 +27,9 @@ export interface GatewayEventDeps {
      status?: string,
      responseReused?: boolean,
--    failureReason?: string
-+    failureReason?: string,
+     failureReason?: string,
+-    runtimeFooter?: string
++    runtimeFooter?: string,
 +    servedModel?: string,
 +    requestedModel?: string
    ) => void
@@ -34,12 +34,12 @@ diff --git a/apps/desktop/src/app/session/hooks/use-message-stream/index.ts b/ap
 index b95f767..c6ac419 100644
 --- a/apps/desktop/src/app/session/hooks/use-message-stream/index.ts
 +++ b/apps/desktop/src/app/session/hooks/use-message-stream/index.ts
-@@ -957,7 +957,9 @@ export function useMessageStream({
-       responseTransformed?: boolean,
+@@ -1000,7 +1000,9 @@ export function useMessageStream({
        status?: string,
        responseReused?: boolean,
--      failureReason?: string
-+      failureReason?: string,
+       failureReason?: string,
+-      runtimeFooter?: string
++      runtimeFooter?: string,
 +      servedModel?: string,
 +      requestedModel?: string
      ) => {
@@ -222,10 +222,10 @@ diff --git a/apps/desktop/src/lib/chat-runtime.ts b/apps/desktop/src/lib/chat-ru
 index d0ca473..d3c53d0 100644
 --- a/apps/desktop/src/lib/chat-runtime.ts
 +++ b/apps/desktop/src/lib/chat-runtime.ts
-@@ -620,6 +620,8 @@ export function toRuntimeMessage(message: ChatMessage): ThreadMessage {
-         ...timelineMeta,
+@@ -633,6 +633,8 @@ export function toRuntimeMessage(message: ChatMessage): ThreadMessage {
          ...(message.completedAt !== undefined ? { timelineCompletedAt: message.completedAt } : {}),
          ...(message.durationS !== undefined ? { durationS: message.durationS } : {}),
+         ...(message.runtimeFooter ? { runtimeFooter: message.runtimeFooter } : {}),
 +        ...(message.servedModel ? { servedModel: message.servedModel } : {}),
 +        ...(message.requestedModel ? { requestedModel: message.requestedModel } : {}),
          // Structured failure layer for the error card (see lib/error-surface).
@@ -247,10 +247,10 @@ diff --git a/apps/shared/src/gateway-contract.generated.ts b/apps/shared/src/gat
 index 27a6b0a..61a357c 100644
 --- a/apps/shared/src/gateway-contract.generated.ts
 +++ b/apps/shared/src/gateway-contract.generated.ts
-@@ -6689,6 +6689,8 @@ export interface MessageCompletePayload {
-   persisted_turn?: PersistedTurn | null
+@@ -6903,6 +6903,8 @@ export interface MessageCompletePayload {
    paused?: boolean | null
    unsaved?: string | null
+   runtime_footer?: string | null
 +  served_model?: string | null
 +  requested_model?: string | null
  }

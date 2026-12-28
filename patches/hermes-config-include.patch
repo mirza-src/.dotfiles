@@ -10,10 +10,10 @@ index 22eb037..0d4d7ae 100644
      "custom_providers",  # legacy list form; modern equivalent is providers: {}
      "fallback_model",    # optional single dict or chain list; omitted when disabled
      "mcp_servers",       # MCP server definitions written by setup/tools flows
-@@ -1868,7 +1869,10 @@ def _load_config_cache_sig(config_path: Path, *, ignore_user: bool = False) -> t
+@@ -1864,7 +1865,10 @@ def _load_config_cache_sig(config_path: Path, *, ignore_user: bool = False) -> t
+         managed_sig = (0, 0, 0, 0, "")
+     if ignore_user:
          return None, (0, 0, 0, 0, "", *managed_sig)
-     if user_sig is None and managed_sig == (0, 0, 0, 0, ""):
-         return None, None
 -    return user_sig, (*(user_sig or (0, 0, 0, 0, "")), *managed_sig)
 +    from hermes_cli.config_backend import config_cache_version_or_none
 +    from hermes_cli.config_includes import get_include_deps
