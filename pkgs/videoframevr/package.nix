@@ -73,13 +73,13 @@ let
 in
 stdenv.mkDerivation (finalAttrs: {
   pname = "videoframevr";
-  version = "0.12.0";
+  version = "1.0.1";
 
   src = fetchFromGitHub {
     owner = "seaweeduk";
     repo = "VideoFrameVR";
     tag = "v${finalAttrs.version}";
-    hash = "sha256-PvWgVcMHXBYE8InmfIHKBiby7A04rWfQutCcSbh4jZc=";
+    hash = "sha256-5ZGimDY4HijtNEN0ByAtGMDX6PHYXsiEsfJEXYZi3nA=";
   };
 
   patches = [
