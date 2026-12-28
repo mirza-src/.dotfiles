@@ -16,8 +16,25 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: cachix/install-nix-action@v31
-      - uses: DeterminateSystems/update-flake-lock@v29
+        with:
+          fetch-depth: 0
+
+      # Updating the PR resets its branch, so leave alone a PR with fixes pushed
+      # by hand (non-merge commits not from the bot); it's yours to finish.
+      - name: Check for manual fixes
+        id: manual
+        run: |
+          git fetch -q origin update/flake-lock 2>/dev/null || exit 0
+          authors=$(git log --no-merges --format=%ae "origin/main..FETCH_HEAD")
+          if [[ -n $authors ]] && grep -qv 'github-actions\[bot\]' <<<"$authors"; then
+            echo "::notice::update/flake-lock has manual commits, leaving its PR alone"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - if: steps.manual.outputs.skip != 'true'
+        uses: cachix/install-nix-action@v31
+      - if: steps.manual.outputs.skip != 'true'
+        uses: DeterminateSystems/update-flake-lock@v29
         with:
           # A token other than GITHUB_TOKEN, so the PR triggers the Check workflow
           token: ${{ secrets.GH_TOKEN }}
