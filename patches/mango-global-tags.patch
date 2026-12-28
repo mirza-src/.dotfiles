@@ -132,7 +132,7 @@ index cc31dd2..3b68fa4 100644
 +	target = get_tags_first_tag(c->tags);
 +
 +	client_switch_view(&(Arg){.ui = target}, true);
-+	client_focus(c, 1);
++	client_focus(c, (FocusOpts){.lift = true});
 +	if (c->isfloating) {
 +		resize(c, c->geom, (ResizeOpts){.interact = 1});
 +	} else {
@@ -187,9 +187,9 @@ index cc31dd2..3b68fa4 100644
 +		server.selected_monitor->sel = NULL;
 +		mango_seat_pointer_notify_clear_focus(server.seat);
 +		mango_seat_keyboard_notify_clear_focus(server.seat);
-+		client_focus(NULL, 0);
++		client_focus(NULL, (FocusOpts){0});
 +	} else
-+		client_focus(c, 1);
++		client_focus(c, (FocusOpts){.lift = true});
 +}
 +
  int32_t focus_monitor(const Arg *arg) {
@@ -210,9 +210,9 @@ index cc31dd2..3b68fa4 100644
 -		server.selected_monitor->sel = NULL;
 -		mango_seat_pointer_notify_clear_focus(server.seat);
 -		mango_seat_keyboard_notify_clear_focus(server.seat);
--		client_focus(NULL, 0);
+-		client_focus(NULL, (FocusOpts){0});
 -	} else
--		client_focus(c, 1);
+-		client_focus(c, (FocusOpts){.lift = true});
 -
 +	focus_monitor_to(tm, arg->tc);
  	return 0;
@@ -276,7 +276,7 @@ index cc31dd2..3b68fa4 100644
 +		return 0;
  
 -	client_switch_view(&(Arg){.ui = target}, true);
--	client_focus(c, 1);
+-	client_focus(c, (FocusOpts){.lift = true});
 -	if (c->isfloating) {
 -		resize(c, c->geom, (ResizeOpts){.interact = 1});
 -	} else {
@@ -412,7 +412,7 @@ index 491adc1..81e6291 100644
 +					client_view_on_monitor(&(Arg){.ui = tag}, true, owner,
 +										   true);
 +				else
-+					client_focus(client_focus_top(owner), 1);
++					client_focus(client_focus_top(owner), (FocusOpts){.lift = true});
 +				return;
 +			}
 +		}

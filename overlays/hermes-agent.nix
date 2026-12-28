@@ -11,11 +11,11 @@ let
 
   # Work around NousResearch/hermes-agent's nix/pm-packages.nix unconditionally
   # patching patchelf for a 0.19.2 regression (NixOS/patchelf#672), which fails
-  # to apply when nixpkgs ships patchelf 0.15.2.
+  # to apply on any other version (e.g. 0.15.2 or 0.19.3 where it is already fixed).
   hermesPmPackages =
     let
       patchelfSafe =
-        if prev.stdenv.hostPlatform.isLinux && lib.versionOlder prev.patchelf.version "0.19" then
+        if prev.stdenv.hostPlatform.isLinux && prev.patchelf.version != "0.19.2" then
           prev.patchelf // { overrideAttrs = _: prev.patchelf; }
         else
           prev.patchelf;

@@ -138,8 +138,7 @@ let
     ) cfg.inputDevices.devices)
     ++ (lib.imap1 (idx: dev: {
       id = "nix-bt-${toString idx}";
-      name = dev.name;
-      uniq = dev.uniq;
+      inherit (dev) name uniq;
       vendor = null;
       product = null;
       phys = null;
