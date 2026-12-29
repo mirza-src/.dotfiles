@@ -1,10 +1,10 @@
 diff --git a/src/frame_loop_commands.cpp b/src/frame_loop_commands.cpp
-index e1d0b86..094e9b7 100644
+index f18a2c2..25228be 100644
 --- a/src/frame_loop_commands.cpp
 +++ b/src/frame_loop_commands.cpp
-@@ -138,6 +138,14 @@ void FrameLoop::finishSetup(SetupEnd end) {
- void FrameLoop::execute(const MenuCommand& c) {
-   if (appLock.handle(c)) return;  // its own, and while locked all but a few
+@@ -138,6 +138,14 @@ void FrameLoop::execute(const MenuCommand& c) {
+     session.cancelPendingOpen();
+   const bool handled = movieTv.handle(c);
    if (c.type == MenuCommand::None) return;
 +  // The desktop window: the setting (applySettingCommand saves it), shown at once.
 +  if (c.type == MenuCommand::SetMirrorView || c.type == MenuCommand::SetMirrorZoom ||
@@ -14,10 +14,10 @@ index e1d0b86..094e9b7 100644
 +    mirror.setZoom(settings.mirrorZoom, settings.mirrorFov);
 +    return;
 +  }
-   if (applySettingCommand(c, settings) || paired.handle(c, settings) ||
-       quality.handle(c, player) || sound.handle(c) || session.handle(c) ||
-       running.handle(c, passthrough, session.status().open) || passthrough.handle(c) ||
-@@ -225,6 +233,7 @@ void FrameLoop::execute(const MenuCommand& c) {
+   if (c.type == MenuCommand::ToggleRelay && !relay.allowToggle(c, session)) return;
+   if (relay.handle(c, session) || applySettingCommand(c, settings) || paired.handle(c, settings) ||
+       handled || quality.handle(c, player) || sound.handle(c) || session.handle(c) ||
+@@ -224,6 +232,7 @@ void FrameLoop::execute(const MenuCommand& c) {
      case MenuCommand::ToggleEyeTrackingClicks:
      case MenuCommand::ToggleThumbnails: case MenuCommand::SetSkipSeconds:
      case MenuCommand::SetBigSkipSeconds: case MenuCommand::ToggleVibration:
@@ -26,10 +26,10 @@ index e1d0b86..094e9b7 100644
      case MenuCommand::SetMenuNearest: case MenuCommand::ToggleMenuTilt:
      case MenuCommand::SetMenuDistance:
 diff --git a/src/frame_loop_menu.cpp b/src/frame_loop_menu.cpp
-index 17b81bd..ca897a7 100644
+index cf84a45..c237eb1 100644
 --- a/src/frame_loop_menu.cpp
 +++ b/src/frame_loop_menu.cpp
-@@ -161,6 +161,10 @@ void FrameLoop::updateMenu(const ControllerState& input, const HandState& hand,
+@@ -172,6 +172,10 @@ void FrameLoop::updateMenu(const ControllerState& input, const HandState& hand,
    view.focus.unavailable = !autofocus.available();
    view.focus.targetNotice = targetNotice(focusTargets.status());
    view.showPerformance = readout.shown();
@@ -41,10 +41,10 @@ index 17b81bd..ca897a7 100644
    view.controls.type = paired.shownType(settings);
    view.setupBanner = setupBanner;
 diff --git a/src/main.cpp b/src/main.cpp
-index 07475d6..267c812 100644
+index e37ba05..f55b827 100644
 --- a/src/main.cpp
 +++ b/src/main.cpp
-@@ -344,6 +344,11 @@ int run(Options opts) {
+@@ -359,6 +359,11 @@ int run(Options opts) {
      else
        mirrorWindow.reset();
    }
@@ -57,18 +57,18 @@ index 07475d6..267c812 100644
    // it the hidden one gets no keys.
    GLFWwindow* input = mirrorWindow ? mirrorWindow.get() : glContext.window();
 diff --git a/src/menu_command.cpp b/src/menu_command.cpp
-index 90f3bc8..999bd8b 100644
+index 61439a1..cf13618 100644
 --- a/src/menu_command.cpp
 +++ b/src/menu_command.cpp
-@@ -3,6 +3,7 @@
+@@ -6,6 +6,7 @@
  #include "control_map.h"
  #include "environment.h"
  #include "focus_settings.h"
 +#include "mirror_view.h"
+ #include "movietv.h"
  #include "refresh_rate.h"
  #include "server_kind.h"
- #include "stash_settings.h"
-@@ -108,6 +109,9 @@ const char* commandName(MenuCommand::Type type) {
+@@ -119,6 +120,9 @@ const char* commandName(MenuCommand::Type type) {
      case C::ToggleSeekPreview3d: return "ToggleSeekPreview3d";
      case C::ToggleThumbnails: return "ToggleThumbnails";
      case C::ToggleShowPerformance: return "ToggleShowPerformance";
@@ -78,7 +78,7 @@ index 90f3bc8..999bd8b 100644
      case C::SetScreenDistance: return "SetScreenDistance";
      case C::SetScreenHeight: return "SetScreenHeight";
      case C::SetScreenCurve: return "SetScreenCurve";
-@@ -290,6 +294,12 @@ bool commandInRange(const MenuCommand& c) {
+@@ -465,6 +469,12 @@ bool commandInRange(const MenuCommand& c) {
      case C::SetFocus:
        return c.option >= 0 && c.option <= static_cast<int>(FocusControl::Enabled) &&
               c.option != static_cast<int>(FocusControl::Removed);
@@ -92,10 +92,10 @@ index 90f3bc8..999bd8b 100644
        return within(v, value_range::kScreenDistance);
      case C::SetScreenHeight:
 diff --git a/src/menu_command.h b/src/menu_command.h
-index 4ad28da..3205abb 100644
+index 0d9e6e0..b860371 100644
 --- a/src/menu_command.h
 +++ b/src/menu_command.h
-@@ -42,7 +42,7 @@ struct MenuCommand {
+@@ -56,7 +56,7 @@ struct MenuCommand {
                SetFoveation, ToggleShowFoveation, ToggleEyeTrackingClicks, SetSharpBins, ToggleFoveationRing,
                SetFoveationOutside, ToggleAdvancedSettings, SetRefreshRate, SetFocus,
                ToggleMotion, SetMotionDistance, ToggleResume, ToggleToneLook, ToggleFrameReuse, Stop,
@@ -105,10 +105,10 @@ index 4ad28da..3205abb 100644
                SetWarmth, SetTint, SetExposure, ToggleMatchRoom, ReadRoomAgain,
                SetMatchColour, SetMatchBrightness,
 diff --git a/src/menu_video_settings.cpp b/src/menu_video_settings.cpp
-index 30748ea..1208b04 100644
+index c2277c2..03ce1d3 100644
 --- a/src/menu_video_settings.cpp
 +++ b/src/menu_video_settings.cpp
-@@ -322,6 +322,45 @@ void Menu::Impl::layoutVideoSection(VideoSection section) {
+@@ -333,6 +333,45 @@ void Menu::Impl::layoutVideoSection(VideoSection section) {
            .tip(t.frameReuseHint);
    }
  
@@ -154,7 +154,7 @@ index 30748ea..1208b04 100644
    if (kStandaloneHeadset && view_.foveationAvailable) layoutFoveationGroup(page, 2);
  }
  
-@@ -659,6 +698,9 @@ double Menu::Impl::videoSettingsBottom(bool advanced, bool check) {
+@@ -670,6 +709,9 @@ double Menu::Impl::videoSettingsBottom(bool advanced, bool check) {
    v.foveationAvailable = true;
    v.foveation = FoveationLevel::Custom;
    v.sharpDegrees = {20, 34, 110};
@@ -165,18 +165,18 @@ index 30748ea..1208b04 100644
    pageTop_ = 0;
  #ifndef NDEBUG
 diff --git a/src/menu_view.h b/src/menu_view.h
-index 2f0148d..4045b92 100644
+index 93df9fa..08ba98c 100644
 --- a/src/menu_view.h
 +++ b/src/menu_view.h
-@@ -6,6 +6,7 @@
+@@ -9,6 +9,7 @@
  #include "accent.h"
  #include "after_video.h"
  #include "anti_shimmer.h"
 +#include "mirror_view.h"
  #include "app_lock.h"
  #include "colour_balance.h"
- #include "control_map.h"
-@@ -187,6 +188,11 @@ struct MenuViewLayout {
+ #include "relay_link.h"
+@@ -204,6 +205,11 @@ struct MenuViewLayout {
    bool seekPreview = true;      // the seek bar shows the frame where the pointer is
    bool seekPreview3d = false;   // ... each eye its own of a 3D video
    bool showPerformance = false;  // the performance readout, this run's (--show-performance)
@@ -187,25 +187,25 @@ index 2f0148d..4045b92 100644
 +  int mirrorFov = kMirrorFovDefault;
    bool vibration = true;        // controllers buzz on clicks, seeks and grabs
    bool showControllerModels = true;
-   bool headsetBattery = false;   // Frame: the battery before the strip's Quit
-@@ -227,7 +233,7 @@ inline bool operator==(const MenuViewLayout& a, const MenuViewLayout& b) {
+   bool headsetBattery = kStandaloneHeadset;  // Frame: the battery before the strip's Quit
+@@ -253,7 +259,7 @@ inline bool operator==(const MenuViewLayout& a, const MenuViewLayout& b) {
                   foveationAvailable, foveation,
                   showFoveation, eyeTrackingClicks, sharpBins, foveationRing, foveationOutside,
                   frameReuse, advancedSettings, refreshRate, foveationMaps, sharpDegrees, resume,
 -                 freeDecoder, seekPreview, seekPreview3d, showPerformance, vibration, showControllerModels,
 +                 freeDecoder, seekPreview, seekPreview3d, showPerformance, mirrorAvailable, mirrorView, mirrorZoom, mirrorFov, vibration, showControllerModels,
                   headsetBattery, desktopPreview, menuDepth, menuTilt, thumbnails, setupBanner,
-                  showWhatsNew, releaseUpdate, releaseVersion, diagnostics, diagnosticsFile,
-                  crashedLastRun, softwareDecoding, scriptStatus, remoteControl, remoteControlStatus, appLock,
-@@ -243,7 +249,7 @@ inline bool operator==(const MenuViewLayout& a, const MenuViewLayout& b) {
+                  showWhatsNew, releaseUpdate, releaseVersion, updateTotal, diagnostics, diagnosticsFile,
+                  crashedLastRun, softwareDecoding, scriptStatus, remoteControl, remoteControlStatus, relay,
+@@ -270,7 +276,7 @@ inline bool operator==(const MenuViewLayout& a, const MenuViewLayout& b) {
                      foveationAvailable, foveation,
                      showFoveation, eyeTrackingClicks, sharpBins, foveationRing, foveationOutside,
                      frameReuse, advancedSettings, refreshRate, foveationMaps, sharpDegrees, resume,
 -                    freeDecoder, seekPreview, seekPreview3d, showPerformance, vibration, showControllerModels,
 +                    freeDecoder, seekPreview, seekPreview3d, showPerformance, mirrorAvailable, mirrorView, mirrorZoom, mirrorFov, vibration, showControllerModels,
                      headsetBattery, desktopPreview, menuDepth, menuTilt, thumbnails, setupBanner,
-                     showWhatsNew, releaseUpdate, releaseVersion, diagnostics, diagnosticsFile,
-                     crashedLastRun, softwareDecoding, scriptStatus, remoteControl, remoteControlStatus, appLock,
+                     showWhatsNew, releaseUpdate, releaseVersion, updateTotal, diagnostics, diagnosticsFile,
+                     crashedLastRun, softwareDecoding, scriptStatus, remoteControl, remoteControlStatus, relay,
 diff --git a/src/mirror_view.h b/src/mirror_view.h
 new file mode 100644
 index 0000000..297598e
@@ -264,10 +264,11 @@ index 0000000..297598e
 +  return degrees[zoom < 0 ? 0 : zoom >= kMirrorZoomCustom ? kMirrorZoomCustom - 1 : zoom];
 +}
 diff --git a/src/mirror_window.cpp b/src/mirror_window.cpp
-index ef52d0c..9326d59 100644
+index 91f9d3c..25c7a97 100644
 --- a/src/mirror_window.cpp
 +++ b/src/mirror_window.cpp
-@@ -1,6 +1,8 @@
+@@ -3,7 +3,9 @@
+ 
  #include "mirror_window.h"
  
 +#include "eye_state.h"
@@ -276,7 +277,7 @@ index ef52d0c..9326d59 100644
  #include "texture.h"
  #include "xr_context.h"
  
-@@ -9,7 +11,9 @@
+@@ -12,7 +14,9 @@
  #include <GLFW/glfw3.h>
  
  #include <algorithm>
@@ -286,7 +287,7 @@ index ef52d0c..9326d59 100644
  
  namespace {
  
-@@ -281,7 +285,8 @@ void MirrorWindow::acquire(const GpuContext::FrameSlot& slot, bool preview) {
+@@ -284,7 +288,8 @@ void MirrorWindow::acquire(const GpuContext::FrameSlot& slot, bool preview) {
    }
    // Keep trying until the clear actually reaches presentation. A busy or
    // minimized window must not leave the last preview on screen on restore.
@@ -296,7 +297,7 @@ index ef52d0c..9326d59 100644
    const VkResult result =
        vkAcquireNextImageKHR(gpu_->device(), swapchain_, 0, acquired_[slot.index], VK_NULL_HANDLE,
                              &index_);
-@@ -289,7 +294,7 @@ void MirrorWindow::acquire(const GpuContext::FrameSlot& slot, bool preview) {
+@@ -292,7 +297,7 @@ void MirrorWindow::acquire(const GpuContext::FrameSlot& slot, bool preview) {
      // Suboptimal still shows: a new size is seen above, anything else waits.
      case VK_SUCCESS:
      case VK_SUBOPTIMAL_KHR:
@@ -305,7 +306,7 @@ index ef52d0c..9326d59 100644
        state_ = Image::Acquired;
        slot_ = slot.index;
        break;
-@@ -301,66 +306,152 @@ void MirrorWindow::acquire(const GpuContext::FrameSlot& slot, bool preview) {
+@@ -304,66 +309,152 @@ void MirrorWindow::acquire(const GpuContext::FrameSlot& slot, bool preview) {
    }
  }
  
@@ -369,6 +370,16 @@ index ef52d0c..9326d59 100644
 -               cover_ ? VK_PIPELINE_STAGE_TRANSFER_BIT : VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
 -               cover_ ? VK_ACCESS_TRANSFER_WRITE_BIT : VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
 -               VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
+-
+-  // Scaled to fit, the rest of the window black.
+-  const VkRect2D area = cover_ ? VkRect2D{{0, 0}, {cover_->width, cover_->height}} : eye.area;
+-  const float scale = std::min(static_cast<float>(extent_.width) / area.extent.width,
+-                               static_cast<float>(extent_.height) / area.extent.height);
+-  const int32_t w = std::max(1, static_cast<int32_t>(area.extent.width * scale));
+-  const int32_t h = std::max(1, static_cast<int32_t>(area.extent.height * scale));
+-  const int32_t x = (static_cast<int32_t>(extent_.width) - w) / 2;
+-  const int32_t y = (static_cast<int32_t>(extent_.height) - h) / 2;
+-  if (w < static_cast<int32_t>(extent_.width) || h < static_cast<int32_t>(extent_.height)) {
 +void MirrorWindow::copyPreview(VkCommandBuffer cmd, VkImage target, const EyeFrame& eyes,
 +                               const EyeMatrices* matrices, const MirrorPicture* picture) const {
 +  // What is copied: an eye or both, the first-run cover, or the video's
@@ -417,16 +428,7 @@ index ef52d0c..9326d59 100644
 +                           : VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
 +                 VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
 +  }
- 
--  // Scaled to fit, the rest of the window black.
--  const VkRect2D area = cover_ ? VkRect2D{{0, 0}, {cover_->width, cover_->height}} : eye.area;
--  const float scale = std::min(static_cast<float>(extent_.width) / area.extent.width,
--                               static_cast<float>(extent_.height) / area.extent.height);
--  const int32_t w = std::max(1, static_cast<int32_t>(area.extent.width * scale));
--  const int32_t h = std::max(1, static_cast<int32_t>(area.extent.height * scale));
--  const int32_t x = (static_cast<int32_t>(extent_.width) - w) / 2;
--  const int32_t y = (static_cast<int32_t>(extent_.height) - h) / 2;
--  if (w < static_cast<int32_t>(extent_.width) || h < static_cast<int32_t>(extent_.height)) {
++
 +  // Each source in its share of the window (side by side), scaled to fit
 +  // in its shape; the rest black.
 +  const int32_t width = static_cast<int32_t>(extent_.width);
@@ -461,30 +463,11 @@ index ef52d0c..9326d59 100644
 +      imageBarrier(cmd, target, 0, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
 +                   VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
 +                   VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
-   }
--  VkImageBlit blit{};
--  blit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
--  blit.srcOffsets[0] = {area.offset.x, area.offset.y, 0};
--  blit.srcOffsets[1] = {area.offset.x + static_cast<int32_t>(area.extent.width),
--                        area.offset.y + static_cast<int32_t>(area.extent.height), 1};
--  blit.dstSubresource = blit.srcSubresource;
--  blit.dstOffsets[0] = {x, y, 0};
--  blit.dstOffsets[1] = {x + w, y + h, 1};
--  vkCmdBlitImage(cmd, source, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, target,
--                 VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
++  }
 +  for (int i = 0; i < count; ++i)
 +    vkCmdBlitImage(cmd, sources[i].image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, target,
 +                   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blits[i], VK_FILTER_LINEAR);
- 
--  // The eye goes back to the layout OpenXR expects at release, ordered
--  // before the runtime's own use of it as an attachment; the cover to
--  // where it is sampled and uploaded to.
--  imageBarrier(cmd, source, 0, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, sourceLayout,
--               VK_PIPELINE_STAGE_TRANSFER_BIT, 0,
--               cover_ ? VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT
--                      : VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
--               cover_ ? VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT
--                      : VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
++
 +  // The eyes go back to the layout OpenXR expects at release, ordered
 +  // before the runtime's own use of them as attachments; textures to where
 +  // they are sampled and uploaded to (and, shared with GL, released).
@@ -498,15 +481,35 @@ index ef52d0c..9326d59 100644
 +                           : VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
 +                 s.sampled ? VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT
 +                           : VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
-+  }
+   }
+-  VkImageBlit blit{};
+-  blit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+-  blit.srcOffsets[0] = {area.offset.x, area.offset.y, 0};
+-  blit.srcOffsets[1] = {area.offset.x + static_cast<int32_t>(area.extent.width),
+-                        area.offset.y + static_cast<int32_t>(area.extent.height), 1};
+-  blit.dstSubresource = blit.srcSubresource;
+-  blit.dstOffsets[0] = {x, y, 0};
+-  blit.dstOffsets[1] = {x + w, y + h, 1};
+-  vkCmdBlitImage(cmd, source, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, target,
+-                 VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
+-
+-  // The eye goes back to the layout OpenXR expects at release, ordered
+-  // before the runtime's own use of it as an attachment; the cover to
+-  // where it is sampled and uploaded to.
+-  imageBarrier(cmd, source, 0, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, sourceLayout,
+-               VK_PIPELINE_STAGE_TRANSFER_BIT, 0,
+-               cover_ ? VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT
+-                      : VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+-               cover_ ? VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT
+-                      : VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
  }
  
  void MirrorWindow::addSignals(std::vector<VkSemaphore>& signals) const {
 diff --git a/src/mirror_window.h b/src/mirror_window.h
-index 80f14d9..5b360fe 100644
+index 74bd564..0de6794 100644
 --- a/src/mirror_window.h
 +++ b/src/mirror_window.h
-@@ -1,21 +1,34 @@
+@@ -4,21 +4,34 @@
  #pragma once
  
  #include "gpu_context.h"
@@ -543,7 +546,7 @@ index 80f14d9..5b360fe 100644
  class MirrorWindow {
   public:
    // What its surface needs of the Vulkan instance (none without GLFW's
-@@ -37,8 +50,18 @@ class MirrorWindow {
+@@ -40,8 +53,18 @@ class MirrorWindow {
    // (never waits). Skipped while the window is minimized or being resized.
    // With preview off, present black once per swapchain, keeping keyboard focus.
    void acquire(const GpuContext::FrameSlot& slot, bool preview);
@@ -564,7 +567,7 @@ index 80f14d9..5b360fe 100644
    // While set, shown instead of the eye, scaled to fit (first-run setup's
    // "Put on your headset"): a canvas's texture, not owned, unset before it goes.
    void setCover(const Texture* cover) { cover_ = cover; }
-@@ -52,16 +75,22 @@ class MirrorWindow {
+@@ -55,16 +78,22 @@ class MirrorWindow {
   private:
    enum class Image { None, Acquired, Recorded, Submitted };
    enum class Content { Preview, ClearToBlack, Black };
@@ -589,10 +592,10 @@ index 80f14d9..5b360fe 100644
    bool stopped_ = false;
    VkSurfaceFormatKHR format_{};
 diff --git a/src/options.cpp b/src/options.cpp
-index 041625d..d1c107b 100644
+index ae33faf..805324c 100644
 --- a/src/options.cpp
 +++ b/src/options.cpp
-@@ -14,8 +14,9 @@
+@@ -17,8 +17,9 @@
  namespace {
  
  void printUsage(const char* argv0) {
@@ -604,7 +607,7 @@ index 041625d..d1c107b 100644
                "          [--resolution=SIZE] [--resolution-cycle=SIZES[:SECONDS]] [--sharp-area=WHAT]\n"
                "          [--video-pipeline=on|off] [--decoder-queue=on|off] [--anti-shimmer=off|on|strong]\n"
                "          [--frame-reuse=on|off]\n"
-@@ -24,6 +25,8 @@ void printUsage(const char* argv0) {
+@@ -27,6 +28,8 @@ void printUsage(const char* argv0) {
                "          [--sharp-bins=1|3] [--ring=on|off]\n"
                "          [--first-run] [--stash-sync] [--save-diagnostics] [--version]\n"
                "          [--control=PATH] [video file or URL]\n"
@@ -612,8 +615,8 @@ index 041625d..d1c107b 100644
 +              "run (also VIDEOFRAMEVR_MIRROR; else Video settings > Desktop window); --no-mirror: none.\n"
                "Without a video the file browser opens. --stash-sync syncs from Stash once, without\n"
                "the headset, and prints what it found and how long it took. --save-diagnostics saves\n"
-               "the logs and settings, anonymised, in one zip in Downloads and prints its path.\n"
-@@ -74,6 +77,11 @@ PlatformPolicy platformPolicy(const Options& opts) {
+               "logs and settings in a ZIP in Downloads and prints its path. Nothing is sent.\n"
+@@ -77,6 +80,11 @@ PlatformPolicy platformPolicy(const Options& opts) {
  }
  
  std::optional<int> parseOptions(int argc, char** argv, Options& opts) {
@@ -625,7 +628,7 @@ index 041625d..d1c107b 100644
    for (int i = 1; i < argc; ++i) {
      const std::string arg = argv[i];
      if (arg.rfind("--hwdec=", 0) == 0) {
-@@ -82,6 +90,12 @@ std::optional<int> parseOptions(int argc, char** argv, Options& opts) {
+@@ -85,6 +93,12 @@ std::optional<int> parseOptions(int argc, char** argv, Options& opts) {
        opts.previewHwdec = arg.substr(16);
      } else if (arg == "--no-mirror") {
        opts.mirror = false;
@@ -639,10 +642,10 @@ index 041625d..d1c107b 100644
        opts.timing = true;
      } else if (arg.rfind("--refresh-rate=", 0) == 0) {
 diff --git a/src/options.h b/src/options.h
-index 96c6747..98c37c3 100644
+index b112037..e80e6a8 100644
 --- a/src/options.h
 +++ b/src/options.h
-@@ -2,6 +2,7 @@
+@@ -5,6 +5,7 @@
  
  #include "anti_shimmer.h"
  #include "foveation.h"
@@ -650,7 +653,7 @@ index 96c6747..98c37c3 100644
  
  #include <optional>
  #include <string>
-@@ -16,6 +17,9 @@ struct Options {
+@@ -19,6 +20,9 @@ struct Options {
    std::string hwdec;
    std::string previewHwdec;
    bool mirror = true;
@@ -661,10 +664,10 @@ index 96c6747..98c37c3 100644
    float refreshRate = -1;  // --refresh-rate, never saved; -1 makes no request
    bool xrTest = false;
 diff --git a/src/scene_renderer.cpp b/src/scene_renderer.cpp
-index b697cff..5b52bc5 100644
+index 43e31bb..4535e8c 100644
 --- a/src/scene_renderer.cpp
 +++ b/src/scene_renderer.cpp
-@@ -253,9 +253,32 @@ bool SceneRenderer::record(GpuContext::FrameSlot& slot, const EyeFrame& eyes,
+@@ -276,9 +276,32 @@ bool SceneRenderer::record(GpuContext::FrameSlot& slot, const EyeFrame& eyes,
      timestamp(slot, i == 0 ? kEye0Done : kEye1Done, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
    }
    if (eyes.count < 2) timestamp(slot, kEye1Done, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
@@ -699,10 +702,10 @@ index b697cff..5b52bc5 100644
    return !scene.video || !scene.video->texture || video->texture;
  }
 diff --git a/src/setting_commands.cpp b/src/setting_commands.cpp
-index d637edd..533549b 100644
+index db25413..8a9b1c4 100644
 --- a/src/setting_commands.cpp
 +++ b/src/setting_commands.cpp
-@@ -87,6 +87,18 @@ bool applySettingCommand(const MenuCommand& c, Settings& settings) {
+@@ -90,6 +90,18 @@ bool applySettingCommand(const MenuCommand& c, Settings& settings) {
      case MenuCommand::ToggleVibration:
        settings.vibration = !settings.vibration;
        break;
@@ -722,10 +725,10 @@ index d637edd..533549b 100644
        settings.showControllerModels = !settings.showControllerModels;
        break;
 diff --git a/src/settings.cpp b/src/settings.cpp
-index 04628b8..a4c0efc 100644
+index 79709c5..0b5dc19 100644
 --- a/src/settings.cpp
 +++ b/src/settings.cpp
-@@ -77,6 +77,9 @@ struct Text {
+@@ -81,6 +81,9 @@ struct Text {
  };
  
  // A whole number kept within its range (not a number: 0, then the range).
@@ -735,8 +738,8 @@ index 04628b8..a4c0efc 100644
  struct Clamped {
    ValueRange range;
    void write(std::ostream& out, int n) const { out << n; }
-@@ -96,6 +99,8 @@ struct Snapped {
- struct ByName {
+@@ -102,6 +105,8 @@ struct ByName {
+   void read(const std::string& value, SkipMode& mode) const { parseSkipMode(value, mode); }
    void write(std::ostream& out, AntiShimmer a) const { out << antiShimmerName(a); }
    void read(const std::string& value, AntiShimmer& a) const { parseAntiShimmer(value, a); }
 +  void write(std::ostream& out, MirrorView v) const { out << mirrorViewName(v); }
@@ -745,22 +748,22 @@ index 04628b8..a4c0efc 100644
    void read(const std::string& value, Environment& e) const { parseEnvironment(value, e); }
    void write(std::ostream& out, std::optional<Environment> e) const {
 diff --git a/src/settings.h b/src/settings.h
-index be543fa..82b7db4 100644
+index d24dd68..3a590d7 100644
 --- a/src/settings.h
 +++ b/src/settings.h
-@@ -8,6 +8,7 @@
+@@ -11,6 +11,7 @@
  #include "flat_screen.h"
  #include "focus_settings.h"
  #include "foveation_level.h"
 +#include "mirror_view.h"
  #include "performance_preset.h"
  #include "script_player.h"
- #include "stash_settings.h"
+ #include "sponsorblock.h"
 diff --git a/src/settings_list.h b/src/settings_list.h
-index fc11c4b..47c7243 100644
+index 852f3d7..5316a69 100644
 --- a/src/settings_list.h
 +++ b/src/settings_list.h
-@@ -99,6 +99,11 @@ SETTING(std::string, hints, "hints", "", Text{})
+@@ -106,6 +106,11 @@ SETTING(std::string, hints, "hints", "", Text{})
  SETTING(bool, thumbnails, "thumbnails", true, FalseIfZero{})
  // frame rates and drops shown over the video (performance_readout.h)
  SETTING(bool, showPerformance, "show_performance", false, TrueIfOne{})
@@ -773,10 +776,10 @@ index fc11c4b..47c7243 100644
  SETTING(bool, vibration, "vibration", true, FalseIfZero{})
  // tracked controllers while a menu is open
 diff --git a/src/strings.cpp b/src/strings.cpp
-index 596d08f..06365a6 100644
+index b53947b..d22bbe7 100644
 --- a/src/strings.cpp
 +++ b/src/strings.cpp
-@@ -954,6 +954,22 @@ constexpr Strings englishStrings() {
+@@ -1059,6 +1059,22 @@ constexpr Strings englishStrings() {
    s.viewpoint.right = "%s %% right";
    s.viewpoint.heightTip = "For a camera that stood above or below eye level: moves you up or down in the picture. Hold grip and push either stick up or down. Saved for this video; Recenter or Reset puts it back in the middle.";
    s.viewpoint.sidewaysTip = "For a camera that stood off to one side: moves you left or right in the picture. Hold grip and push either stick left or right. Saved for this video; Recenter or Reset puts it back in the middle.";
@@ -800,10 +803,10 @@ index 596d08f..06365a6 100644
    s.autoPassthrough.hint = "Passthrough switches itself on for videos made for it: with a mask, a green screen or a solid background. Turned off for a video, it stays off.";
    s.autoPassthrough.unavailable = "Unavailable. This runtime or headset doesn't let apps show the room.";
 diff --git a/src/strings.h b/src/strings.h
-index dd0c378..d55cdee 100644
+index e74ac8f..2907872 100644
 --- a/src/strings.h
 +++ b/src/strings.h
-@@ -1389,6 +1389,18 @@ struct ScriptStrings {
+@@ -1651,6 +1651,18 @@ struct MovieTvStrings {
  
  // Settings' Remote control: other apps control playback over DeoVR's
  // protocol (deo_remote.h).
@@ -822,11 +825,11 @@ index dd0c378..d55cdee 100644
  struct RemoteControlStrings {
    const char* group;
    const char* use;
-@@ -1752,6 +1764,7 @@ struct Strings {
-   WhatsNewStrings whatsNew;
+@@ -2250,6 +2262,7 @@ struct Strings {
    ScriptStrings scripts;
+   MovieTvStrings movieTv;
    RemoteControlStrings remoteControl;
 +  DesktopWindowStrings desktopWindow;
+   RelayStrings relay;
    AppLockStrings appLock;
    JobStrings jobs;
-   ControlsPageStrings controlsPage;
