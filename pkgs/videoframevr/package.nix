@@ -9,10 +9,13 @@
   fetchFromGitHub,
   fetchurl,
   cmake,
+  cargo,
   meson,
   ninja,
   pkg-config,
   glslang,
+  rustc,
+  rustPlatform,
   openxr-loader,
   mpv-unwrapped,
   glfw,
@@ -73,13 +76,13 @@ let
 in
 stdenv.mkDerivation (finalAttrs: {
   pname = "videoframevr";
-  version = "0.12.0";
+  version = "1.0.1";
 
   src = fetchFromGitHub {
     owner = "seaweeduk";
     repo = "VideoFrameVR";
     tag = "v${finalAttrs.version}";
-    hash = "sha256-PvWgVcMHXBYE8InmfIHKBiby7A04rWfQutCcSbh4jZc=";
+    hash = "sha256-5ZGimDY4HijtNEN0ByAtGMDX6PHYXsiEsfJEXYZi3nA=";
   };
 
   patches = [
@@ -90,10 +93,25 @@ stdenv.mkDerivation (finalAttrs: {
     ../../patches/videoframevr-desktop-window.patch
   ];
 
+  cargoRoot = "pairing";
+
+  cargoDeps = rustPlatform.fetchCargoVendor {
+    inherit (finalAttrs)
+      pname
+      version
+      src
+      cargoRoot
+      ;
+    hash = "sha256-4kb3b2sNc/zEK3PF9FMYPzdFb8TuNg1MrCb8qEVmMUo=";
+  };
+
   nativeBuildInputs = [
+    cargo
     cmake
     pkg-config
     glslang # glslangValidator, for its shaders
+    rustc
+    rustPlatform.cargoSetupHook
   ];
   buildInputs = [
     openxr-loader
